@@ -1,0 +1,3 @@
+# Storage register
+
+PostgreSQL schema `notifications`, owner migration identity and separate runtime identity. Definitions: immutable purpose/template versions. Notices: tenant-scoped origin, deduplication identity, minimised approved data, opaque audience and recipient references, policy version, route/attempt state, inbox text and read/dismiss timestamps. Events: minimal committed lifecycle facts and transport checkpoint. No contact addresses, credentials or raw provider payloads. RLS and scoped grants are defence in depth; every operation also requires trusted server-side authorisation. Backup/recovery, hold-aware retention and erasure are pending; do not use with real personal data before these controls are accepted.

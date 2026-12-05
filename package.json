@@ -1,0 +1,29 @@
+{
+  "name": "@nuxt-layers/notifications",
+  "version": "0.0.0",
+  "description": "Tenant-scoped durable notice orchestration and native inbox",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26.13.0"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./migrations": "./src/migrations.js"
+  },
+  "files": [
+    "src",
+    "migrations",
+    "CONTRACT.md",
+    "STORAGE-REGISTER.md",
+    "infrastructure-requirements.json"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/migrations.js"
+  }
+}

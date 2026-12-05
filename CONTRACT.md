@@ -1,0 +1,58 @@
+# Notifications public contract (development candidate 0.0.0)
+
+## Install
+
+`pnpm add @nuxt-layers/notifications@github:nuxt-layers/notifications#master` after acceptance, or exact candidate commit for isolated verification. Server-only ESM; Node >=26.13. No Nuxt extension, no runtime dependencies; host supplies scoped pg-compatible pool. One call:
+
+```js
+import { composeNotifications } from '@nuxt-layers/notifications'
+const notifications = await composeNotifications({
+  pool, clock, qualifyTime, resolveCaller, decide, resolvePolicy,
+  email, relayEvent
+})
+```
+
+Before startup use `migrateNotifications(migrationPool)` from `@nuxt-layers/notifications/migrations` with the owner migration credential; provision owner `notifications` with Infrastructure's new-desktop-database-owner.ps1. Runtime must be nl_notifications_runtime, never migration or bootstrap. Apply DB-01 at independent acceptance. No implicit in-memory fallback.
+
+## Settings
+
+No environment variables. Mandatory scope, policy and time ports. Limits: 100 routes/notice, 20 template fields/locales, 10,000 retained notices/tenant; five bounded attempts, 60-second lease, 15-second provider timeout; history retention not yet implemented. Plain-text templates only; links and HTML rejected in this candidate.
+
+## Host passes
+
+Structural port types are exported in src/index.d.ts at the package root. All calls server-side. `resolveCaller(event)` supplies trusted tenantId, subjectId and assurance, never browser assertions. `decide(caller, action, resource)` returns allowed/reason and checks exact tenant, resource, workload permission and applicable assurance, recency and independent Audit requirements. `clock.now()` returns UTC ISO instant (millisecond precision); `qualifyTime(instant)` must confirm current acceptable source evidence, not simply timestamp validity. `resolvePolicy({tenantId,intent,definition,phase,now,target?})` returns explicit allow/hold/suppress/reject with policy version. Allow requires legalQualified, privacyQualified, sourceCurrent true and current routes containing recipient (opaque subject reference), channel, locale, notBefore, eligible and disclosureAllowed true. Preference overrides require an approved mandatory definition and overrideQualified true. Recheck source, consent, verified recipient, approved policy, quiet hours and disclosure in every invocation; unknown inputs hold. Missing Privacy/Legal Compliance contracts do not authorise default allow. Provider may resolve opaque recipient to verified destination through its own permitted current contact contract; Notifications never stores an address.
+
+Optional email port: send({tenantId,noticeId,routeId,attemptId,recipient,message:{title,body},expiresAt,purpose}) and reconcile({tenantId,noticeId,routeId,attemptId}). Provider must authenticate, enforce idempotency on attempt ID, recheck current recipient eligibility and expiry immediately before handoff, and supply qualified result. Rate-limited means definitely not sent; timeout or ambiguous result must be delivery-unknown. Only authoritative not-sent reconciliation permits another attempt; no automatic retry of unknown. No Mailer API claimed until its actual public contract exists. Optional relayEvent(event) receives a committed minimal event and returns {custody:'accepted',eventId} only on explicit durable transport acceptance; failed/unknown leaves source pending. Duplicate event IDs possible. Actual Message Queue adapter remains pending.
+
+## Client and server functions
+
+No client-side privileged exports. All methods accept a trusted server event first; no tenant argument. See exported types for complete request/result shapes.
+
+- registerDefinition(event, Definition): immutable purpose/version, eligible origin, classification, mandatory flag, permitted channels, fields and locale templates. Exact duplicate allowed. Templates use {{field}} only and plain text.
+- submit(event, Intent): source event/resource/revision, audience, definition version, dedup/correlation, expiry, bounded data. Stable duplicate returns existing record; differing content conflicts. Accepted is durable custody, not delivery.
+- status(event,id): payload-free, recipient-free status and per-channel IDs, attempt count, next time. Scope authorisation required.
+- resolveHeld(event,id,expectedRevision): re-evaluate policy for held intent; never silently rewrite accepted intent.
+- dispatch(event,id,routeId): trusted workload invocation, ready/due only; revalidates, commits attempt before external I/O, records qualified result. Native inbox requires no external provider. Expired attempt becomes unknown; no resending unknown.
+- reconcile(event,id,routeId,expectedRevision): recheck trusted provider evidence for unknown attempt; never infer delivery.
+- cancel(event,id,expectedRevision): only pending channels or held intent; no retraction of attempting or sent channels.
+- inbox(event,limit=50): self-scoped authorised and policy-revalidated plaintext entries, max 100; read/dismiss separate from transport.
+- markInbox(event,id,routeId,expectedRevision,'read'|'dismiss'): self-scoped state mutation; repeats return prior timestamp.
+- relay(event,limit=25): trusted worker, max 100 pending committed outbox facts, checkpoints only explicit matching custody.
+
+Failures use NOT_* codes (invalid, denied, conflict, missing definition, not found, capacity, dependency unavailable, time unqualified, schema/role/isolation, storage unknown, channel/relay unavailable). Unknown storage completion is not confirmed rejection; repeat original immutable intent. Provider exception remains delivery-unknown. Never surface raw database or provider errors to untrusted callers. The service does not provide exactly-once delivery, human receipt or legal effectiveness.
+
+## Permissions
+
+Explicit actions notifications.definition.register, notifications.submit, notifications.status, notifications.hold.resolve, notifications.dispatch, notifications.reconcile, notifications.cancel, notifications.inbox.read, notifications.inbox.dismiss, notifications.relay. Definition registration, hold resolution, cancellation and reconciliation require privileged approval/recency and applicable independent Audit decision through trusted authority. Dispatch/relay are workload-only; do not expose as arbitrary HTTP endpoints. Inbox subject must match recipient. No implicit parent-tenant authority.
+
+## Screens
+
+Headless candidate; no routes or GUI. Optional accessible host presentation pending.
+
+## Headless surface
+
+All implemented operations above work without Nuxt or external email. The host must supply authorised workload triggers for due work and outbox relay; no independent scheduler, queue or SMTP implementation.
+
+## You will hit this
+
+Identifiers are bounded 1–128 character opaque tokens (letters, digits, underscore, dot, colon, at, hyphen); IDs generated by service are UUIDs. Times are UTC Z with at most millisecond precision. Missing/unknown policy holds; missing email at intake explicitly unavailable. No raw provider payload or destination retained. This is a development foundation, not completion of NOT-01–10: actual provider adapters, due discovery, history/metrics, privileged audit evidence, retention/hold/erasure, comprehensive abuse controls and independent acceptance remain outstanding. Do not enable live personal-data processing before these gates.
