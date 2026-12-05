@@ -1,0 +1,3 @@
+# Vue is host-owned and optional; do not install a second runtime for headless development.
+autoInstallPeers: false
+blockExoticSubdeps: true

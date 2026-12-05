@@ -1,0 +1,88 @@
+# Notifications public contract (development candidate 0.0.0)
+
+## Install
+
+`pnpm add @nuxt-layers/notifications@github:nuxt-layers/notifications#master` after acceptance, or exact candidate commit for isolated verification. Server-only ESM; Node >=26.13. No mandatory Nuxt extension or runtime dependencies (optional host-supplied Vue peer for presentation); host supplies scoped pg-compatible pool. One call:
+
+```js
+import { composeNotifications } from '@nuxt-layers/notifications'
+const notifications = await composeNotifications({
+  pool, clock, qualifyTime, resolveCaller, decide, resolvePolicy,
+  email, relayEvent
+})
+```
+
+Before startup use `migrateNotifications(migrationPool)` from `@nuxt-layers/notifications/migrations` with the owner migration credential; provision owner `notifications` with Infrastructure's new-desktop-database-owner.ps1. Runtime must be nl_notifications_runtime, never migration or bootstrap. Apply DB-01 at independent acceptance. No implicit in-memory fallback.
+
+## Settings
+
+No environment variables. Mandatory scope, policy and time ports. Limits: 100 routes/notice, 20 template fields/locales, 10,000 retained notices/tenant, 120 admitted notices per tenant per rolling minute, 1,000 definition versions/tenant; five bounded attempts, 60-second lease, 15-second provider timeout; eight bounded automatic policy holds (then operator-held until authorised recovery or expiry), five concurrent email attempts per tenant, 60 email attempts/minute, backpressure after ten recent failures, bounded outbox and Audit evidence capacity. Plain-text templates only; links and HTML rejected in this candidate.
+
+## Host passes
+
+Structural port types are exported in src/index.d.ts at the package root. All calls server-side. `resolveCaller(event)` supplies trusted tenantId, subjectId and assurance, never browser assertions. `decide(caller, action, resource)` returns allowed/reason and checks exact tenant, resource, workload permission and applicable assurance, recency and independent Audit requirements. `clock.now()` returns UTC ISO instant (millisecond precision); `qualifyTime(instant)` must confirm current acceptable source evidence, not simply timestamp validity. `resolvePolicy({tenantId,intent,definition,phase,now,target?})` returns explicit allow/hold/suppress/reject with policy version. Allow requires legalQualified, privacyQualified, sourceCurrent true and current routes containing recipient (opaque subject reference), channel, locale, notBefore, eligible and disclosureAllowed true. Preference overrides require an approved mandatory definition and overrideQualified true. Recheck source, consent, verified recipient, approved policy, quiet hours and disclosure in every invocation; unknown inputs hold. Missing Privacy/Legal Compliance contracts do not authorise default allow. Provider may resolve opaque recipient to verified destination through its own permitted current contact contract; Notifications never stores an address.
+
+Optional email port: send({tenantId,noticeId,routeId,attemptId,recipient,message:{title,body},expiresAt,purpose,leaseUntil,signal}) and reconcile({tenantId,noticeId,routeId,attemptId}). Provider must authenticate, enforce idempotency on attempt ID, recheck current recipient eligibility and expiry immediately before handoff, and supply qualified result. Qualified terminal provider results require opaque evidenceId and providerRevision; rate-limited requires authoritative true and qualified evidenceId/providerRevision and means definitely not sent; timeout or ambiguous result must be delivery-unknown. Only authoritative not-sent reconciliation permits another attempt; no automatic retry of unknown. No Mailer API claimed until its actual public contract exists. Optional relayEvent(event) receives a committed minimal event and returns {custody:'accepted',eventId} only on explicit durable transport acceptance; failed/unknown leaves source pending. Duplicate event IDs possible. Use messageQueueRelay from the public adapters entry; see below.
+
+Independent Audit boundary: auditPolicy({caller,action,resource}) must return {qualified:true,version,mode:'prior'|'deferred'} for every privileged action; unknown denies. An authorised intent is committed before external append; prior mode requires explicit matching custody before proceeding. Committed control evidence is inserted atomically with mutation. appendAudit(fact) returns {custody:'accepted',evidenceId:fact.id,receiptId} only after independent durable acceptance; auditRelay retries the same fact IDs. Deferred mode is permitted only by qualified policy; no fabricated Audit receipt.
+
+Retention policy: retentionPolicy({tenantId,actor,noticeId,operation,now,notice,context:{audience,sourceResource,recipientRefs}}) must return qualified true, allowed true, version, and operation-specific flags. Release/erase/purge require noLegalHold; erase/purge require allNoticeDataAuthorised. Erase requires allowDedupTombstone; final purge requires replayHorizonClosed, allowTombstoneRemoval and prior independent Audit. Holds and active/unknown delivery, pending outbox and missing policy block erasure; no automatic legal inference. Tombstone hashes remain pseudonymous and can only be retained by approved policy.
+
+### Neighbour adapters
+
+Import from `@nuxt-layers/notifications/adapters`:
+
+- `messageQueueRelay({queue,contextFor,qualifyOccurrence,classify})` maps a committed Notifications fact into the accepted Message Queue `handoff(context,sourceOutbox)` contract. Historical occurrence evidence must match the actual recorded instant; no current-time substitution. Explicit classification/disclosure is mandatory. `verifyNotificationClaim(service,workEvent,claim)` checks source-owned commitment via the authorised public query; Message Queue intake must independently verify tenant, provenance, policy and disclosure. A source checkpoint occurs only on exact acknowledged durable custody.
+- `loggingDiagnostic({logging,contextFor})` sends native version-1 allowlisted technical codes through Logging's public `submit`. No raw error, payload, destination or cross-tenant context. Failure does not undo committed notification state.
+- `qualifiedClock({clock,assuranceFor})` preserves Clock's synchronous now and requires a matching, qualified infrastructure-backed evidence reference.
+- `iamPorts({getAuthenticatedPrincipal,directory,selectTenant,describeResource,authorise,permissionFor,subjectFromPrincipal})` uses Authentication, Identity strong directory and Authorisation public calls. The host supplies the authoritative tenant selection, exact owned resource/permission mapping and lossless session-subject mapping. It must never infer privilege from a group label or client identifier. Workload authority may be composed separately using the common caller/decide shape.
+- `configurationReader({getConfiguration,authoriseRead,keys,project})` reads only explicitly authorised tenant organisation settings and retains provenance for the owner-approved projection. It does not read another person's profile or invent account preference precedence.
+- `notificationTasks(service,workEvent,{limit?,relay?,audit?})` provides ADR-0012 structural task handlers (name, every, run); schedule syntax binding to Scheduler remains conditional on its actual contract.
+
+Use `notificationPolicy({factsFor})` to derive the `resolvePolicy` port from qualified source, legal, privacy, organisation and recipient facts. Notifications intersects permitted channels, verifies email eligibility, applies preference/quiet-hour rules, and holds missing mandatory channels; the host provides facts, not the routing engine. The fact-set version must identify the effective source-owned evidence, including recipient/policy revisions; never invent a default version. The host's policy port still needs authoritative Profile preference/contact disclosure, Privacy/Legal Compliance and source-current facts. No published Profile arbitrary-recipient verified-contact/preference query sufficient for this purpose was established; never use getOwnProfile as a directory. Mailer, Audit, Scheduler, Privacy and Legal Compliance concrete package contracts were unavailable on master. No direct import or assumed API; host-provided conditional ports remain fail closed.
+
+## Client and server functions
+
+No client-side privileged exports. All methods accept a trusted server event first; no tenant argument. See exported types for complete request/result shapes.
+
+- registerDefinition(event, Definition): immutable purpose/version, eligible origin, classification, mandatory flag, permitted channels, fields and locale templates. Exact duplicate allowed. Templates use {{field}} only and plain text.
+- submit(event, Intent): source event/resource/revision, audience, definition version, dedup/correlation, expiry, bounded data. Stable duplicate returns existing record; differing content conflicts. Accepted is durable custody, not delivery.
+- status(event,id): payload-free, recipient-free status and per-channel IDs, attempt count, next time. Scope authorisation required.
+- resolveHeld(event,id,expectedRevision,reasonCode): re-evaluate policy for held intent; never silently rewrite accepted intent.
+- dispatch(event,id,routeId): trusted workload invocation, ready/due only; revalidates, commits attempt before external I/O, records qualified result. Native inbox requires no external provider. Expired attempt becomes unknown; no resending unknown.
+- reconcile(event,id,routeId,expectedRevision,reasonCode): recheck trusted provider evidence for unknown attempt; never infer delivery.
+- cancel(event,id,expectedRevision,reasonCode): only pending channels or held intent; no retraction of attempting or sent channels.
+- inbox(event,limit=50): self-scoped authorised and policy-revalidated plaintext entries, max 100; read/dismiss separate from transport.
+- markInbox(event,id,routeId,expectedRevision,'read'|'dismiss'): self-scoped state mutation; repeats return prior timestamp.
+- due(event,limit=25): workload-only bounded due-route and expired-attempt discovery, max 100; dispatch performs independent permission and policy validation.
+- history(event,id): separately authorised payload-free attempt evidence, including uncertainty and reconciliation.
+- metrics(event): separately authorised tenant aggregate decision and channel counts, pending outbox and configured/unavailable provider state; provider health is not observed.
+- findSource(event,origin,sourceEvent,limit=25): separately authorised exact source lookup, payload-free, max 100.
+- queue(event,limit=50), definitions(event,limit=50): separately authorised operational summaries (no recipient or message body).
+- recoverChannel(event,id,routeId,expectedRevision,reasonCode): restores unavailable unattempted email or an exhausted policy-held route; does not resend unknown or transmitted delivery; next dispatch revalidates.
+- retention(event,id,expectedRevision,'hold'|'release'|'erase'|'purge',reasonCode): policy-controlled notice lifecycle; returns status or {id,purged:true}.
+- recipientNoticeRefs(event,recipient,limit=50): authorised rights-coordinator lookup of matching notice references, no message body or other recipients; bounded max 100 with more indicator. It is not a general recipient directory.
+- eraseRecipient(event,id,recipient,expectedRevision,reasonCode): selective route/content erasure in a multi-recipient notice, with prior Audit, no hold, no selected pending/unknown delivery or pending outbox, and explicit recipientRetentionPolicy qualification that shared payload, audience, evidence and deduplication identity may be retained. Otherwise whole-notice erasure or coordinated rights resolution is required. Provider and downstream erasure are owned by those providers; no claim of complete statutory erasure.
+- retireDefinition(event,purpose,version,reasonCode): remove template and fields only if no retained notice references the version and definitionRetentionPolicy explicitly qualifies removal/no hold; prior Audit required; immutable retired version cannot be registered again.
+- retireAuditEvidence(event,ids,reasonCode): 1–100 exact independently checkpointed local fact IDs; prior Audit and auditRetentionPolicy qualified/no hold required; preserves new retirement evidence with batch digest. Independent Audit owns its own retention.
+- auditRelay(event,limit=25): worker-only independent Audit evidence relay.
+- committedEvent(event,id): authorised source commitment verification, no private store access.
+- relay(event,limit=25): trusted worker, max 100 pending committed outbox facts, checkpoints only explicit matching custody.
+
+Failures use NOT_* codes (invalid, denied, conflict, missing definition, not found, capacity, dependency unavailable, time unqualified, schema/role/isolation, storage unknown, channel/relay unavailable). Unknown storage completion is not confirmed rejection; repeat original immutable intent. Provider exception remains delivery-unknown. Never surface raw database or provider errors to untrusted callers. The service does not provide exactly-once delivery, human receipt or legal effectiveness.
+
+## Permissions
+
+Explicit actions notifications.definition.register, notifications.submit, notifications.status, notifications.hold.resolve, notifications.dispatch, notifications.reconcile, notifications.cancel, notifications.inbox.read, notifications.inbox.dismiss, notifications.relay, notifications.work.list, notifications.history, notifications.metrics, notifications.source.query, notifications.queue, notifications.definitions.query, notifications.channel.recover, notifications.retention, notifications.audit.relay, notifications.outbox.verify, notifications.definition.retire, notifications.audit.retire, notifications.recipient.query, notifications.recipient.erase. Definition registration, hold resolution, cancellation and reconciliation require privileged approval/recency and applicable independent Audit decision through trusted authority. Dispatch/relay are workload-only; do not expose as arbitrary HTTP endpoints. Inbox subject must match recipient. No implicit parent-tenant authority.
+
+## Screens
+
+Optional Vue component: import NotificationsPanel from `@nuxt-layers/notifications/operator`; mount in a host-owned authorised route. Pass request(operation,input) returning {ok,data} or {ok:false,code} via authenticated server calls; operator (visibility only), scopeKey (change on sign-in/tenant change), presentation (false disables), messages (localised label/state overrides), formatInstant (Clock presentation function), preferencesHref (host-owned local preference route). Import `@nuxt-layers/notifications/tailwind.css` in the host Tailwind entry alongside Theme Manager's public presentation.css. No registered routes, independent theme or client-side authority. Plain text rendered by interpolation, never HTML. Server adapter `notificationsPresentation(service,verifyRequest)` from `@nuxt-layers/notifications/presentation-server` dispatches only bounded presentation actions. Host must enforce authenticated POST, CSRF/origin, body limit, no-store and rate controls; all core permissions still apply. Worker, erasure and final purge operations are never exposed by the presentation adapter. Operator queue, details, definitions and counts are scoped and redacted; preference and Reporting-owned analytics remain host links. Privileged commands require an explicit reason code and confirmation; authority and policy enforce step-up independently. No WCAG conformance or GUI build/independent acceptance claimed.
+
+## Headless surface
+
+All implemented operations above work without Nuxt or external email. The host must supply authorised workload triggers for due work and outbox relay; no independent scheduler, queue or SMTP implementation.
+
+## You will hit this
+
+Identifiers are bounded 1–128 character opaque tokens (letters, digits, underscore, dot, colon, at, hyphen); IDs generated by service are UUIDs. Times are UTC Z with at most millisecond precision. Missing/unknown policy holds; missing email at intake explicitly unavailable. No raw provider payload or destination retained. This is a development foundation, not completion of NOT-01–10: actual unpublished provider adapters, Privacy-led cross-owner and downstream erasure coordination, provider-specific and installation abuse controls, and independent acceptance remain outstanding. Do not enable live personal-data processing before these gates.
