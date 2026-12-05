@@ -18,7 +18,8 @@ const safePreferences=computed(()=>/^\/(?!\/)[^\s\\]*$/.test(props.preferencesHr
 const entries=computed(()=>data.value?.entries??[])
 const queue=computed(()=>Array.isArray(data.value)?data.value:[])
 const fmt=(v)=>v?props.formatInstant(v):'—'
-const state=(v)=>props.messages['state.'+v]??v
+const states={accepted:'Accepted',held:'Held',rejected:'Rejected',suppressed:'Suppressed',ready:'Ready',attempting:'Attempting','provider-accepted':'Provider accepted','delivered-evidence':'Delivery evidenced','delivery-unknown':'Delivery unknown','inbox-ready':'Available in inbox',failed:'Failed',expired:'Expired',cancelled:'Cancelled',bounced:'Bounced',unavailable:'Unavailable',configured:'Configured',erased:'Erased'}
+const state=(v)=>props.messages['state.'+v]??states[v]??v
 async function run(operation,input,apply){
   const g=++generation;busy.value=true;error.value='';announcement.value=''
   try{
@@ -116,7 +117,7 @@ onMounted(load)
             <p>{{ route.channel }} · {{ state(route.state) }} · {{ t('attempts') }}: {{ route.attemptCount }}</p>
             <p>{{ t('next') }}: {{ fmt(route.nextAt) }}</p>
             <button v-if="['delivery-unknown','provider-accepted'].includes(route.state)" type="button" :disabled="busy" class="rounded border px-3 py-2" @click="propose('reconcile',detail,route)">{{ t('reconcile') }}</button>
-            <button v-if="route.state==='unavailable'" type="button" :disabled="busy" class="rounded border px-3 py-2" @click="propose('recover',detail,route)">{{ t('recover') }}</button>
+            <button v-if="route.state==='unavailable'||(route.state==='held'&&!route.nextAt)" type="button" :disabled="busy" class="rounded border px-3 py-2" @click="propose('recover',detail,route)">{{ t('recover') }}</button>
           </li>
         </ul>
         <h4 class="font-semibold">{{ t('attempts') }}</h4>
@@ -132,7 +133,7 @@ onMounted(load)
     <template v-if="data && view==='definitions' && operator">
       <h2 class="text-xl font-semibold">{{ t('definitions') }}</h2>
       <p v-if="!queue.length">{{ t('empty') }}</p>
-      <ul class="grid gap-2"><li v-for="definition in queue" :key="definition.purpose+':'+definition.version" class="rounded border border-edge-base-default p-2">{{ definition.purpose }} · {{ t('version') }} {{ definition.version }} · {{ definition.origin }} · {{ definition.channels.join(', ') }} · {{ definition.locales.join(', ') }}</li></ul>
+      <ul class="grid gap-2"><li v-for="definition in queue" :key="definition.purpose+':'+definition.version" class="rounded border border-edge-base-default p-2">{{ definition.purpose }} · {{ definition.retired?state('erased'):'' }} · {{ t('version') }} {{ definition.version }} · {{ definition.origin }} · {{ definition.channels.join(', ') }} · {{ definition.locales.join(', ') }}</li></ul>
       <form class="grid gap-2 rounded border border-edge-base-default p-3" @submit.prevent="register">
         <h3 class="font-semibold">{{ t('register') }}</h3>
         <label class="grid gap-1">{{ t('definitionJson') }}<textarea v-model="definitionJson" rows="8" required maxlength="120000" class="rounded border border-edge-input-default bg-fill-input-default p-2 text-pen-input-default"></textarea></label>

@@ -9,3 +9,14 @@ export function qualifiedClock(options:{clock:{now():string};assuranceFor(instan
 export function iamPorts<E,P extends {principalId:string;standing:string;assurance:unknown},A,S,R extends {owningGroupId:string},K extends string>(options:{getAuthenticatedPrincipal(event:E):Promise<P|null>;directory:{resolveActor(id:string,options:{consistency:'strong'}):Promise<A|null>};selectTenant(input:{event:E;principal:P;actor:A}):Promise<{eligible:boolean;tenantId:string}|null>;subjectFromPrincipal(principal:P):S|Promise<S>;describeResource(input:{caller:Caller;action:string;request:Record<string,unknown>}):Promise<{tenantId:string;resource:R}|null>;permissionFor(action:string):K|Promise<K>;authorise(input:{subject:S;permission:K;resource:R;requestTenantId:string}):Promise<{allowed:boolean}>}):{resolveCaller(event:E):Promise<(Caller&{subject:S})|null>;decide(caller:Caller,action:string,resource:Record<string,unknown>):Promise<{allowed:boolean;reason:string}>}
 export function configurationReader<C,R>(options:{getConfiguration(input:{tenantId:string;keys:string[];visibility:'server'}):Promise<C>;authoriseRead(request:{tenantId:string}):Promise<boolean>;keys:string[];project(result:C):Promise<R>|R}):(request:{tenantId:string})=>Promise<R|null>
 export function notificationTasks<E>(service:Notifications<E>,workEvent:(action:string)=>E|Promise<E>,options?:{limit?:number;relay?:boolean;audit?:boolean}):{name:string;every:string;run():Promise<unknown>}[]
+
+import type {Channel,Policy,PolicyRequest} from './index.js'
+export interface RoutingFacts {
+ version:string;
+ source:{qualified:true;current:boolean;originAllowed:boolean};
+ legal:{qualified:true;channels:Channel[];requiredChannels:Channel[];preferenceOverrideAllowed?:boolean;quietHoursOverrideAllowed?:boolean};
+ privacy:{qualified:true;preferenceOverrideAllowed?:boolean};
+ organisation:{qualified:true;channels:Channel[];preferenceOverrideAllowed?:boolean};
+ recipients:{recipient:string;eligible:boolean;locale:string;emailVerified?:boolean;disclosureChannels:Channel[];privacy:{qualified:true;channels:Channel[];preferenceOverrideAllowed?:boolean};preferences:{qualified:true;channels:Channel[];nextAllowedAt:Partial<Record<Channel,string>>}}[];
+}
+export function notificationPolicy(options:{factsFor(request:PolicyRequest):Promise<RoutingFacts|null>}):(request:PolicyRequest)=>Promise<Policy>

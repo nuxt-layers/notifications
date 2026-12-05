@@ -50,3 +50,20 @@ test('tasks dispatch only the bounded discovered routes',async()=>{
   const tasks=notificationTasks({due:async()=>({items:[{noticeId:'n',routeId:'r'}]}),dispatch:async(...args)=>dispatched.push(args)},async()=>'worker',{relay:false,audit:false});
   await tasks[0].run();assert.deepEqual(dispatched,[['worker','n','r']]);
 });
+
+import {notificationPolicy} from '../src/adapters.js';
+const request={tenantId:'t',intent:{expiresAt:'2026-12-06T00:00:00.000Z'},definition:{channels:['in-app','email'],mandatory:true,templates:{'en-GB':{title:'Hello',body:'Hello'}}},phase:'intake',now:fact.occurredAt};
+const routing={version:'policy-1',source:{qualified:true,current:true,originAllowed:true},legal:{qualified:true,channels:['in-app','email'],requiredChannels:[],preferenceOverrideAllowed:true},privacy:{qualified:true,preferenceOverrideAllowed:true},organisation:{qualified:true,channels:['in-app','email'],preferenceOverrideAllowed:true},recipients:[{recipient:'person-1',eligible:true,locale:'en-GB',emailVerified:true,disclosureChannels:['in-app','email'],privacy:{qualified:true,channels:['in-app'],preferenceOverrideAllowed:true},preferences:{qualified:true,channels:[],nextAllowedAt:{'in-app':fact.occurredAt,email:fact.occurredAt}}}]};
+test('qualified mandatory preference override cannot override recipient privacy',async()=>{
+  const result=await notificationPolicy({factsFor:async()=>routing})(request);
+  assert.equal(result.decision,'allow');
+  assert.deepEqual(result.routes.map(r=>r.channel),['in-app']);
+  assert.equal(result.routes[0].overrideQualified,true);
+});
+test('missing legally required permitted channel holds',async()=>{
+  const missing={...routing,legal:{...routing.legal,requiredChannels:['email']}};
+  assert.equal((await notificationPolicy({factsFor:async()=>missing})(request)).decision,'hold');
+});
+test('unknown privacy never becomes permission',async()=>{
+  assert.equal((await notificationPolicy({factsFor:async()=>({...routing,privacy:null})})(request)).decision,'hold');
+});

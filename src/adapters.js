@@ -104,3 +104,57 @@ export function notificationTasks(service,workEvent,{limit=25,relay=true,audit=t
   if(audit)tasks.push({name:'notifications.audit',every:'1m',run:async()=>service.auditRelay(await workEvent('audit'),limit)});
   return tasks;
 }
+
+// Notifications-owned routing. The source facts provider is a composition of
+// qualified domain/IAM/Profile/Privacy/Legal/Configuration reads, not a routing engine.
+export function notificationPolicy({factsFor}){
+  if(typeof factsFor!=='function')throw Error('NOT_ADAPTER_REQUIRED');
+  const supported=new Set(['in-app','email']);
+  const validChannels=v=>Array.isArray(v)&&v.every(c=>supported.has(c))&&new Set(v).size===v.length;
+  const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v)&&Number.isFinite(Date.parse(v));
+  return async request=>{
+    const hold={decision:'hold',version:'unqualified'};
+    try{
+      const f=await factsFor(request);
+      if(!token(f?.version)||f.source?.qualified!==true||f.legal?.qualified!==true||f.privacy?.qualified!==true||f.organisation?.qualified!==true)return hold;
+      if(f.source.current!==true)return {decision:'hold',version:f.version};
+      if(f.source.originAllowed!==true)return {decision:'reject',version:f.version};
+      if(!validChannels(f.legal.channels)||!validChannels(f.legal.requiredChannels)||!validChannels(f.organisation.channels)||!Array.isArray(f.recipients)||f.recipients.length>100||!instant(request.now))return hold;
+      const seen=new Set(),routes=[];
+      for(const person of f.recipients){
+        if(!token(person.recipient)||seen.has(person.recipient)||typeof person.eligible!=='boolean'||person.privacy?.qualified!==true||!validChannels(person.privacy.channels)||!validChannels(person.disclosureChannels))return hold;
+        seen.add(person.recipient);
+        if(!person.eligible||(request.target&&person.recipient!==request.target.recipient))continue;
+        if(person.preferences?.qualified!==true||!validChannels(person.preferences.channels)||typeof person.locale!=='string'||!Object.hasOwn(request.definition.templates,person.locale))return hold;
+        const eligible=[];
+        for(const channel of request.definition.channels){
+          if(request.target&&channel!==request.target.channel)continue;
+          if(!f.legal.channels.includes(channel)||!person.privacy.channels.includes(channel)||!person.disclosureChannels.includes(channel)||!f.organisation.channels.includes(channel))continue;
+          if(channel==='email'&&person.emailVerified!==true)continue;
+          // A view of existing in-app content still requires current eligible disclosure;
+          // quiet hours and personal delivery preference are not an access grant.
+          if(request.phase==='view'){
+            if(channel!=='in-app')continue;
+            eligible.push({recipient:person.recipient,channel,locale:person.locale,notBefore:request.now,eligible:true,disclosureAllowed:true});
+            continue;
+          }
+          const preference=person.preferences.channels.includes(channel);
+          const override=request.definition.mandatory===true&&f.legal.preferenceOverrideAllowed===true&&f.privacy.preferenceOverrideAllowed===true&&f.organisation.preferenceOverrideAllowed===true&&person.privacy.preferenceOverrideAllowed===true;
+          if(!preference&&!override)continue;
+          const quiet=person.preferences.nextAllowedAt?.[channel];
+          if(!instant(quiet))return hold;
+          const overrideQuiet=Date.parse(quiet)>Date.parse(request.now)&&override&&f.legal.quietHoursOverrideAllowed===true;
+          const notBefore=overrideQuiet||Date.parse(quiet)<=Date.parse(request.now)?request.now:quiet;
+          if(Date.parse(notBefore)>=Date.parse(request.intent.expiresAt))continue;
+          eligible.push({recipient:person.recipient,channel,locale:person.locale,notBefore,eligible:true,disclosureAllowed:true,...(!preference||overrideQuiet?{preferenceOverride:true,overrideQualified:true}:{})});
+        }
+        // Missing required statutory route is unknown, not suppression or a completed notice.
+        if(request.phase!=='view'&&f.legal.requiredChannels.some(c=>(!request.target||request.target.channel===c)&&!eligible.some(r=>r.channel===c)))return {decision:'hold',version:f.version};
+        routes.push(...eligible);
+        if(routes.length>100)return hold;
+      }
+      if(request.phase!=='view'&&f.legal.requiredChannels.length&&!routes.length)return {decision:'hold',version:f.version};
+      return routes.length?{decision:'allow',version:f.version,legalQualified:true,privacyQualified:true,sourceCurrent:true,routes}:{decision:'suppress',version:f.version};
+    }catch{return hold;}
+  };
+}
