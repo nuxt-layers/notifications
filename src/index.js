@@ -16,8 +16,8 @@ const digest = value => createHash('sha256').update(canonical(value)).digest('he
 const hashIdentity = (...parts) => createHash('sha256').update(parts.join('|')).digest('hex');
 const dedupHash = i => hashIdentity(i.origin,i.dedup);
 const sourceHash = i => hashIdentity(i.origin,i.sourceEvent,i.sourceRevision,i.purpose,i.audience);
-const privileged = new Set(['notifications.definition.register','notifications.hold.resolve','notifications.cancel','notifications.reconcile','notifications.history','notifications.metrics','notifications.source.query','notifications.queue','notifications.definitions.query','notifications.retention','notifications.channel.recover','notifications.definition.retire','notifications.audit.retire']);
-const auditResource = resource=>Object.fromEntries(Object.entries(resource).filter(([k,v])=>['noticeId','routeId','purpose','version','origin','sourceEvent','expectedRevision','operation','reasonCode','batchDigest','count'].includes(k)&&(token(v)||Number.isSafeInteger(v))));
+const privileged = new Set(['notifications.definition.register','notifications.hold.resolve','notifications.cancel','notifications.reconcile','notifications.history','notifications.metrics','notifications.source.query','notifications.queue','notifications.definitions.query','notifications.retention','notifications.channel.recover','notifications.definition.retire','notifications.audit.retire','notifications.recipient.erase','notifications.recipient.query']);
+const auditResource = resource=>Object.fromEntries(Object.entries(resource).filter(([k,v])=>['noticeId','routeId','purpose','version','origin','sourceEvent','expectedRevision','operation','reasonCode','batchDigest','count','recipientDigest'].includes(k)&&(token(v)||Number.isSafeInteger(v))));
 const evidenceStates = new Set(['provider-accepted','delivered-evidence','failed','rejected','bounced']);
 const evidence = reply => reply&&evidenceStates.has(reply.state)&&token(reply.evidenceId)&&token(reply.providerRevision);
 const delay = n=>Math.min(3600000,60000*2**Math.min(6,Math.max(0,n-1)));
@@ -76,7 +76,7 @@ function view(record) {
 }
 export async function composeNotifications(options) {
   requireThat([options?.pool?.connect,options?.clock?.now,options?.qualifyTime,options?.resolveCaller,options?.decide,options?.resolvePolicy].every(v=>typeof v==='function'),'NOT_DEPENDENCY_REQUIRED');
-  const {pool,clock,qualifyTime,resolveCaller,decide,resolvePolicy,email,relayEvent,auditPolicy,appendAudit,retentionPolicy,auditRetentionPolicy,definitionRetentionPolicy,diagnostic}=options;
+  const {pool,clock,qualifyTime,resolveCaller,decide,resolvePolicy,email,relayEvent,auditPolicy,appendAudit,retentionPolicy,auditRetentionPolicy,definitionRetentionPolicy,recipientRetentionPolicy,diagnostic}=options;
   const startup=await pool.connect();
   try {
     const check=await startup.query("SELECT current_user AS role, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit, pg_has_role(current_user, 'nl_notifications_migration', 'MEMBER') AS migration_member FROM pg_roles WHERE rolname=current_user");
@@ -295,7 +295,7 @@ export async function composeNotifications(options) {
           if(at(beforeSend)>=at(claim.expiresAt)||at(beforeSend)+15000>=at(claim.leaseUntil))throw code('NOT_ATTEMPT_EXPIRED');
           const reply=await bounded(()=>email.send({tenantId:c.tenantId,noticeId:id,routeId,...claim,message:decision.message,signal:AbortSignal.timeout(14000)}),15000);
           if(evidence(reply)){outcome=reply.state;providerEvidence={evidenceId:reply.evidenceId,providerRevision:reply.providerRevision};}
-          else if(reply?.state==='rate-limited'&&reply.authoritative===true)outcome='rate-limited';
+          else if(reply?.state==='rate-limited'&&reply.authoritative===true&&token(reply.evidenceId)&&token(reply.providerRevision)){outcome='rate-limited';providerEvidence={evidenceId:reply.evidenceId,providerRevision:reply.providerRevision};}
         }else outcome=decision.decision==='hold'||decision.decision==='allow'?'held':'suppressed';
       }else outcome=at(fresh)>=at(claim.expiresAt)?'expired':'delivery-unknown';
     }catch{}
@@ -478,7 +478,7 @@ export async function composeNotifications(options) {
     return tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id);
       requireThat(record.revision===expectedRevision,'NOT_CONFLICT');
-      let p;try{p=await bounded(()=>retentionPolicy({tenantId:c.tenantId,actor:c.subjectId,noticeId:id,operation,now:instant,notice:view(record)}));}catch{throw code('NOT_RETENTION_POLICY');}
+      let p;try{p=await bounded(()=>retentionPolicy({tenantId:c.tenantId,actor:c.subjectId,noticeId:id,operation,now:instant,notice:view(record),context:{audience:record.intent.audience??null,sourceResource:record.intent.sourceResource??null,recipientRefs:[...new Set(record.routes.map(r=>r.recipient))]}}));}catch{throw code('NOT_RETENTION_POLICY');}
       requireThat(p?.qualified===true&&p.allowed===true&&token(p.version),'NOT_RETENTION_POLICY');
       const state=record.retention??{hold:false,erased:false};
       if(operation==='hold'||operation==='release'){
@@ -510,6 +510,50 @@ export async function composeNotifications(options) {
       await db.query('DELETE FROM notifications.notices WHERE tenant=$1 AND id=$2',[c.tenantId,id]);
       await auditFact(db,c,'committed',instant);
       return {id,purged:true};
+    });
+  }
+  // Privacy/rights coordinators must have an explicit recipient-scoped permission.
+  // This projection exposes notice references only, never another recipient or copy.
+  async function recipientNoticeRefs(event,recipient,limit=50){
+    requireThat(token(recipient)&&Number.isInteger(limit)&&limit>0&&limit<=100);
+    const c=await caller(event,'notifications.recipient.query',{recipient,recipientDigest:hashIdentity(recipient)});
+    const instant=await now();
+    return tx(c.tenantId,async db=>{
+      const rows=await db.query("SELECT id,revision,body->>'recordedAt' AS \"recordedAt\",body->>'decision' AS decision,body->'retention'->>'hold' AS hold FROM notifications.notices n WHERE tenant=$1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(n.body->'routes') r WHERE r->>'recipient'=$2) ORDER BY body->>'recordedAt',id LIMIT $3",[c.tenantId,recipient,limit+1]);
+      return {observedAt:instant,items:rows.rows.slice(0,limit).map(row=>({...row,hold:row.hold==='true'})),more:rows.rows.length>limit};
+    });
+  }
+  async function eraseRecipient(event,id,recipient,expectedRevision,reasonCode){
+    requireThat(token(recipient)&&token(reasonCode)&&Number.isSafeInteger(expectedRevision)&&expectedRevision>0);
+    const c=await caller(event,'notifications.recipient.erase',{noticeId:id,recipient,recipientDigest:hashIdentity(recipient),expectedRevision,reasonCode});
+    requireThat(c.audit.mode==='prior'&&typeof recipientRetentionPolicy==='function','NOT_RETENTION_POLICY');
+    const instant=await now();
+    return tx(c.tenantId,async db=>{
+      const record=await load(db,c.tenantId,id);
+      requireThat(record.revision===expectedRevision&&!record.retention?.erased,'NOT_CONFLICT');
+      requireThat(!record.retention?.hold,'NOT_LEGAL_HOLD');
+      const selected=record.routes.filter(r=>r.recipient===recipient);
+      const others=record.routes.filter(r=>r.recipient!==recipient);
+      requireThat(selected.length>0,'NOT_NOT_FOUND');
+      requireThat(others.length>0,'NOT_WHOLE_NOTICE_ERASURE_REQUIRED');
+      // Do not discard pending or indeterminate provider evidence.
+      requireThat(!selected.some(r=>['ready','held','attempting','delivery-unknown','unavailable'].includes(r.state)),'NOT_RETENTION_ACTIVE');
+      const pending=await db.query('SELECT count(*)::int AS count FROM notifications.events WHERE tenant=$1 AND notice_id=$2 AND NOT checkpointed',[c.tenantId,id]);
+      requireThat(pending.rows[0].count===0,'NOT_RETENTION_PENDING');
+      const p=await bounded(()=>recipientRetentionPolicy({
+        tenantId:c.tenantId,actor:c.subjectId,noticeId:id,recipient,now:instant,
+        audience:record.intent.audience,sourceResource:record.intent.sourceResource,
+        selectedChannels:selected.map(r=>({channel:r.channel,state:r.state})),remainingRecipientCount:new Set(others.map(r=>r.recipient)).size
+      }));
+      requireThat(p?.qualified===true&&p.allowed===true&&p.noLegalHold===true&&token(p.version),'NOT_RETENTION_POLICY');
+      requireThat(p.sharedPayloadSafe===true&&p.sharedAudienceSafe===true&&p.sharedEvidenceSafe===true&&p.allowDedupIdentityRetention===true,'NOT_WHOLE_NOTICE_ERASURE_REQUIRED');
+      // The immutable source identity survives only by express policy. No new
+      // recipient identifier is retained; the original route cannot be re-created by replay.
+      record.routes=others;
+      record.retention={...(record.retention??{hold:false,erased:false}),policyVersion:p.version,changedAt:instant};
+      await auditFact(db,c,'committed',instant);
+      await save(db,c.tenantId,record,'recipient-erased',instant);
+      return {id,revision:record.revision,erased:true};
     });
   }
   async function retireDefinition(event,purpose,version,reasonCode){
@@ -555,5 +599,5 @@ export async function composeNotifications(options) {
       return row.rows[0]?.body??null;
     });
   }
-  return Object.freeze({due,history,metrics,findSource,registerDefinition,submit,status,resolveHeld,dispatch,reconcile,cancel,inbox,markInbox,relay,auditRelay,queue,definitions,recoverChannel,retention,committedEvent,retireDefinition,retireAuditEvidence});
+  return Object.freeze({due,history,metrics,findSource,registerDefinition,submit,status,resolveHeld,dispatch,reconcile,cancel,inbox,markInbox,relay,auditRelay,queue,definitions,recoverChannel,retention,committedEvent,retireDefinition,retireAuditEvidence,recipientNoticeRefs,eraseRecipient});
 }
