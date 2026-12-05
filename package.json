@@ -13,17 +13,45 @@
       "types": "./src/index.d.ts",
       "import": "./src/index.js"
     },
-    "./migrations": "./src/migrations.js"
+    "./migrations": {
+      "types": "./src/migrations.d.ts",
+      "import": "./src/migrations.js"
+    },
+    "./adapters": {
+      "types": "./src/adapters.d.ts",
+      "import": "./src/adapters.js"
+    },
+    "./presentation-server": {
+      "types": "./src/presentation.d.ts",
+      "import": "./src/presentation.js"
+    },
+    "./operator": "./app/components/NotificationsPanel.vue",
+    "./tailwind.css": "./app/tailwind.css"
   },
   "files": [
     "src",
     "migrations",
     "CONTRACT.md",
     "STORAGE-REGISTER.md",
-    "infrastructure-requirements.json"
+    "infrastructure-requirements.json",
+    "app"
   ],
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/migrations.js"
+    "check": "node --check src/index.js && node --check src/migrations.js && node --check src/adapters.js && node --check src/presentation.js",
+    "typecheck": "tsc --noEmit --strict --target es2023 --lib ES2023,DOM --module NodeNext --moduleResolution NodeNext src/index.d.ts src/migrations.d.ts src/adapters.d.ts src/presentation.d.ts",
+    "check:composition": "node scripts/check-composition.mjs"
+  },
+  "private": true,
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "peerDependenciesMeta": {
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
   }
 }

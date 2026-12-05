@@ -17,7 +17,7 @@ const hashIdentity = (...parts) => createHash('sha256').update(parts.join('|')).
 const dedupHash = i => hashIdentity(i.origin,i.dedup);
 const sourceHash = i => hashIdentity(i.origin,i.sourceEvent,i.sourceRevision,i.purpose,i.audience);
 const privileged = new Set(['notifications.definition.register','notifications.hold.resolve','notifications.cancel','notifications.reconcile','notifications.history','notifications.metrics','notifications.source.query','notifications.queue','notifications.definitions.query','notifications.retention','notifications.channel.recover']);
-const auditResource = resource=>Object.fromEntries(Object.entries(resource).filter(([k,v])=>['noticeId','routeId','purpose','version','origin','sourceEvent','expectedRevision','operation'].includes(k)&&(token(v)||Number.isSafeInteger(v))));
+const auditResource = resource=>Object.fromEntries(Object.entries(resource).filter(([k,v])=>['noticeId','routeId','purpose','version','origin','sourceEvent','expectedRevision','operation','reasonCode'].includes(k)&&(token(v)||Number.isSafeInteger(v))));
 const evidenceStates = new Set(['provider-accepted','delivered-evidence','failed','rejected','bounced']);
 const evidence = reply => reply&&evidenceStates.has(reply.state)&&token(reply.evidenceId)&&token(reply.providerRevision);
 const delay = n=>Math.min(3600000,60000*2**Math.min(6,Math.max(0,n-1)));
@@ -217,8 +217,9 @@ export async function composeNotifications(options) {
     const c=await caller(event,'notifications.status',{noticeId:id});
     return tx(c.tenantId,async db=>view(await load(db,c.tenantId,id)));
   }
-  async function resolveHeld(event,id,expectedRevision) {
-    const c=await caller(event,'notifications.hold.resolve',{noticeId:id,expectedRevision});
+  async function resolveHeld(event,id,expectedRevision,reasonCode) {
+    requireThat(token(reasonCode),'NOT_INVALID_REASON');
+    const c=await caller(event,'notifications.hold.resolve',{noticeId:id,expectedRevision,reasonCode});
     const instant=await now();
     return tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id);
@@ -310,8 +311,9 @@ export async function composeNotifications(options) {
     if(['delivery-unknown','failed','rate-limited'].includes(outcome)&&typeof diagnostic==='function'){try{await bounded(()=>diagnostic({tenantId:c.tenantId,code:'notifications.delivery.'+outcome,occurrenceTime:finished}));}catch{}}
     return tx(c.tenantId,async db=>view(await load(db,c.tenantId,id)));
   }
-  async function reconcile(event,id,routeId,expectedRevision) {
-    const c=await caller(event,'notifications.reconcile',{noticeId:id,routeId,expectedRevision});
+  async function reconcile(event,id,routeId,expectedRevision,reasonCode) {
+    requireThat(token(reasonCode),'NOT_INVALID_REASON');
+    const c=await caller(event,'notifications.reconcile',{noticeId:id,routeId,expectedRevision,reasonCode});
     requireThat(email?.reconcile,'NOT_CHANNEL_UNAVAILABLE');
     const claim=await tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id);const route=record.routes.find(r=>r.id===routeId);
@@ -332,8 +334,9 @@ export async function composeNotifications(options) {
       await save(db,c.tenantId,record,'reconciled',instant);return view(record);
     });
   }
-  async function cancel(event,id,expectedRevision) {
-    const c=await caller(event,'notifications.cancel',{noticeId:id,expectedRevision});
+  async function cancel(event,id,expectedRevision,reasonCode) {
+    requireThat(token(reasonCode),'NOT_INVALID_REASON');
+    const c=await caller(event,'notifications.cancel',{noticeId:id,expectedRevision,reasonCode});
     const instant=await now();
     return tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id);
@@ -451,8 +454,9 @@ export async function composeNotifications(options) {
     const c=await caller(event,'notifications.definitions.query',{});
     return tx(c.tenantId,async db=>(await db.query("SELECT body FROM notifications.definitions WHERE tenant=$1 ORDER BY purpose,version LIMIT $2",[c.tenantId,limit])).rows.map(({body:d})=>({purpose:d.purpose,version:d.version,origin:d.origin,classification:d.classification,mandatory:d.mandatory,channels:d.channels,locales:Object.keys(d.templates)})));
   }
-  async function recoverChannel(event,id,routeId,expectedRevision){
-    const c=await caller(event,'notifications.channel.recover',{noticeId:id,routeId,expectedRevision});
+  async function recoverChannel(event,id,routeId,expectedRevision,reasonCode){
+    requireThat(token(reasonCode),'NOT_INVALID_REASON');
+    const c=await caller(event,'notifications.channel.recover',{noticeId:id,routeId,expectedRevision,reasonCode});
     const instant=await now();
     return tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id),route=record.routes.find(r=>r.id===routeId);
@@ -461,9 +465,10 @@ export async function composeNotifications(options) {
       await auditFact(db,c,'committed',instant);await save(db,c.tenantId,record,'channel-recovered',instant);return view(record);
     });
   }
-  async function retention(event,id,expectedRevision,operation){
+  async function retention(event,id,expectedRevision,operation,reasonCode){
     requireThat(['hold','release','erase','purge'].includes(operation));
-    const c=await caller(event,'notifications.retention',{noticeId:id,expectedRevision,operation});
+    requireThat(token(reasonCode),'NOT_INVALID_REASON');
+    const c=await caller(event,'notifications.retention',{noticeId:id,expectedRevision,operation,reasonCode});
     const instant=await now();
     requireThat(typeof retentionPolicy==='function','NOT_RETENTION_POLICY');
     return tx(c.tenantId,async db=>{
@@ -473,7 +478,7 @@ export async function composeNotifications(options) {
       requireThat(p?.qualified===true&&p.allowed===true&&token(p.version),'NOT_RETENTION_POLICY');
       const state=record.retention??{hold:false,erased:false};
       if(operation==='hold'||operation==='release'){
-        requireThat(!state.erased&&state.hold!==(operation==='hold'),'NOT_CONFLICT');
+        requireThat(state.hold!==(operation==='hold'),'NOT_CONFLICT');
         requireThat(operation==='hold'||p.noLegalHold===true,'NOT_LEGAL_HOLD');
         record.retention={...state,hold:operation==='hold',policyVersion:p.version,changedAt:instant};
         await auditFact(db,c,'committed',instant);await save(db,c.tenantId,record,'retention-'+operation,instant);return view(record);

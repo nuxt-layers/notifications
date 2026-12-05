@@ -1,0 +1,34 @@
+name: Quality
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --frozen-lockfile
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm check
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm typecheck
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm check:composition
+      - run: git diff --exit-code -- pnpm-lock.yaml
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    needs: [core]
+    if: ${{ always() }}
+    steps:
+      - name: Require core checks
+        env:
+          CORE_RESULT: ${{ needs.core.result }}
+        run: test "$CORE_RESULT" = success
