@@ -23,7 +23,8 @@ function definition(input) {
   requireThat(Array.isArray(input.fields) && input.fields.length <= 20 && input.fields.every(token) && unique(input.fields));
   requireThat(object(input.templates) && Object.keys(input.templates).length > 0 && Object.keys(input.templates).length <= 20);
   const templates = Object.fromEntries(Object.entries(input.templates).map(([locale,template])=>{
-    requireThat(locale.length <= 35 && Intl.getCanonicalLocales(locale).length === 1);
+    let validLocale=false;try{validLocale=locale.length<=35&&Intl.getCanonicalLocales(locale).length===1;}catch{}
+    requireThat(validLocale,'NOT_INVALID_TEMPLATE');
     requireThat(object(template) && plain(template.title,200) && plain(template.body,4000));
     for (const value of [template.title,template.body]) {
       const remaining=value.replace(/\{\{([a-zA-Z0-9_.:@-]+)\}\}/g,(_,field)=>{requireThat(input.fields.includes(field),'NOT_INVALID_TEMPLATE');return '';});
@@ -65,7 +66,7 @@ function view(record) {
   return {id:record.id,revision:record.revision,purpose:record.intent.purpose,sourceEvent:record.intent.sourceEvent,sourceRevision:record.intent.sourceRevision,decision:record.decision,policyVersion:record.policyVersion,recordedAt:record.recordedAt,expiresAt:record.intent.expiresAt,channels:record.routes.map(r=>({id:r.id,channel:r.channel,state:r.state,attemptCount:r.attempts.length,nextAt:r.nextAt??null}))};
 }
 export async function composeNotifications(options) {
-  requireThat(options?.pool?.connect && options.clock?.now && options.qualifyTime && options.resolveCaller && options.decide && options.resolvePolicy,'NOT_DEPENDENCY_REQUIRED');
+  requireThat([options?.pool?.connect,options?.clock?.now,options?.qualifyTime,options?.resolveCaller,options?.decide,options?.resolvePolicy].every(v=>typeof v==='function'),'NOT_DEPENDENCY_REQUIRED');
   const {pool,clock,qualifyTime,resolveCaller,decide,resolvePolicy,email,relayEvent}=options;
   const startup=await pool.connect();
   try {
@@ -78,14 +79,15 @@ export async function composeNotifications(options) {
     requireThat(rls.rows.length===3&&rls.rows.every(r=>r.relrowsecurity&&r.relforcerowsecurity),'NOT_DATABASE_ISOLATION');
   } finally {startup.release();}
   const now=async()=>{
-    const value=clock.now();
-    requireThat(iso(value)&&await bounded(()=>qualifyTime(value))===true,'NOT_TIME_UNQUALIFIED');
-    return value;
+    try{const value=clock.now();
+      requireThat(iso(value)&&await bounded(()=>qualifyTime(value))===true,'NOT_TIME_UNQUALIFIED');
+      return value;
+    }catch{throw code('NOT_TIME_UNQUALIFIED');}
   };
   async function caller(event, action, resource, expectedTenant) {
-    const c=await bounded(()=>resolveCaller(event));
+    let c;try{c=await bounded(()=>resolveCaller(event));}catch{throw code('NOT_DENIED');}
     requireThat(c&&token(c.tenantId)&&token(c.subjectId)&&c.assurance!=null&&(!expectedTenant||c.tenantId===expectedTenant),'NOT_DENIED');
-    const decision=await bounded(()=>decide(c,action,{...resource,tenantId:c.tenantId}));
+    let decision;try{decision=await bounded(()=>decide(c,action,{...resource,tenantId:c.tenantId}));}catch{throw code('NOT_DENIED');}
     requireThat(decision?.allowed===true,'NOT_DENIED');
     return c;
   }
@@ -105,7 +107,7 @@ export async function composeNotifications(options) {
     } finally {db.release();}
   }
   const load=async(db,tenant,id)=>{
-    requireThat(typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id),'NOT_INVALID');
+    requireThat(typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id),'NOT_INVALID');
     const result=await db.query('SELECT body FROM notifications.notices WHERE tenant=$1 AND id=$2 FOR UPDATE',[tenant,id]);
     requireThat(result.rows.length===1,'NOT_NOT_FOUND');
     return result.rows[0].body;
@@ -140,6 +142,8 @@ export async function composeNotifications(options) {
     return tx(c.tenantId,async db=>{
       const existing=await db.query('SELECT body FROM notifications.definitions WHERE tenant=$1 AND purpose=$2 AND version=$3',[c.tenantId,def.purpose,def.version]);
       if(existing.rows.length){requireThat(digest(existing.rows[0].body)===digest(def),'NOT_CONFLICT');return {purpose:def.purpose,version:def.version};}
+      const capacity=await db.query('SELECT count(*)::int AS count FROM notifications.definitions WHERE tenant=$1',[c.tenantId]);
+      requireThat(capacity.rows[0].count<1000,'NOT_CAPACITY');
       await db.query('INSERT INTO notifications.definitions(tenant,purpose,version,body) VALUES($1,$2,$3,$4)',[c.tenantId,def.purpose,def.version,JSON.stringify(def)]);
       return {purpose:def.purpose,version:def.version};
     });
@@ -149,8 +153,10 @@ export async function composeNotifications(options) {
     const c=await caller(event,'notifications.submit',{origin:notice.origin,purpose:notice.purpose,sourceResource:notice.sourceResource,sourceEvent:notice.sourceEvent,sourceRevision:notice.sourceRevision,audience:notice.audience});
     const instant=await now();
     return tx(c.tenantId,async db=>{
-      const existing=await db.query('SELECT fingerprint,body FROM notifications.notices WHERE tenant=$1 AND origin=$2 AND dedup=$3',[c.tenantId,notice.origin,notice.dedup]);
-      if(existing.rows.length){requireThat(existing.rows[0].fingerprint===digest(notice),'NOT_CONFLICT');return view(existing.rows[0].body);}
+      const existing=await db.query("SELECT fingerprint,body FROM notifications.notices WHERE tenant=$1 AND origin=$2 AND (dedup=$3 OR (body->'intent'->>'sourceEvent'=$4 AND body->'intent'->>'sourceRevision'=$5 AND body->'intent'->>'purpose'=$6 AND body->'intent'->>'audience'=$7))",[c.tenantId,notice.origin,notice.dedup,notice.sourceEvent,notice.sourceRevision,notice.purpose,notice.audience]);
+      if(existing.rows.length){requireThat(existing.rows.length===1&&existing.rows[0].fingerprint===digest(notice),'NOT_CONFLICT');return view(existing.rows[0].body);}
+      const rate=await db.query("SELECT count(*)::int AS count FROM notifications.notices WHERE tenant=$1 AND (body->>'recordedAt')::timestamptz >= $2::timestamptz - interval '1 minute'",[c.tenantId,instant]);
+      requireThat(rate.rows[0].count<120,'NOT_RATE_LIMITED');
       const count=await db.query('SELECT count(*)::int AS count FROM notifications.notices WHERE tenant=$1',[c.tenantId]);
       requireThat(count.rows[0].count<10000,'NOT_CAPACITY');
       const def=await getDef(db,c.tenantId,notice.purpose,notice.definitionVersion);
@@ -211,7 +217,7 @@ export async function composeNotifications(options) {
       await save(db,c.tenantId,record,'attempting',instant);
       return {attemptId:attempt.id,recipient:route.recipient,message,expiresAt:record.intent.expiresAt,purpose:record.intent.purpose};
     });
-    if(!claim)return status(event,id);
+    if(!claim)return tx(c.tenantId,async db=>view(await load(db,c.tenantId,id)));
     let outcome='delivery-unknown';
     try{
       const fresh=await now();
@@ -219,12 +225,14 @@ export async function composeNotifications(options) {
         const decision=await tx(c.tenantId,async db=>{
           const record=await load(db,c.tenantId,id);
           const def=await getDef(db,c.tenantId,record.intent.purpose,record.intent.definitionVersion);
-          return policy(c.tenantId,record.intent,def,'dispatch',fresh,{recipient:claim.recipient,channel:'email'});
+          const p=await policy(c.tenantId,record.intent,def,'dispatch',fresh,{recipient:claim.recipient,channel:'email'});
+          const selected=p.routes.find(r=>r.recipient===claim.recipient&&r.channel==='email'&&at(r.notBefore)<=at(fresh));
+          return {decision:p.decision,selected,version:p.version,message:selected?render(def,record.intent,selected.locale):null};
         });
-        if(decision.decision==='allow'&&decision.routes.some(r=>r.recipient===claim.recipient&&r.channel==='email'&&at(r.notBefore)<=at(fresh))){
-          const reply=await bounded(()=>email.send({tenantId:c.tenantId,noticeId:id,routeId,...claim}),15000);
+        if(decision.decision==='allow'&&decision.selected){
+          const reply=await bounded(()=>email.send({tenantId:c.tenantId,noticeId:id,routeId,...claim,message:decision.message}),15000);
           if(['provider-accepted','delivered-evidence','failed','rejected','bounced','rate-limited','delivery-unknown'].includes(reply?.state)) outcome=reply.state;
-        }else outcome=decision.decision==='hold'?'held':'suppressed';
+        }else outcome=decision.decision==='hold'||decision.decision==='allow'?'held':'suppressed';
       }else outcome='expired';
     }catch{}
     const finished=await now();
@@ -240,7 +248,7 @@ export async function composeNotifications(options) {
       } else route.state=outcome==='rate-limited'||outcome==='held'?'failed':outcome;
       await save(db,c.tenantId,record,route.state,finished);
     });
-    return status(event,id);
+    return tx(c.tenantId,async db=>view(await load(db,c.tenantId,id)));
   }
   async function reconcile(event,id,routeId,expectedRevision) {
     const c=await caller(event,'notifications.reconcile',{noticeId:id,routeId,expectedRevision});
@@ -251,7 +259,7 @@ export async function composeNotifications(options) {
       return {attemptId:route.attempts.at(-1).id};
     });
     let reply;
-    try{reply=await bounded(()=>email.reconcile({tenantId:c.tenantId,noticeId:id,routeId,...claim}));}catch{return status(event,id);}
+    try{reply=await bounded(()=>email.reconcile({tenantId:c.tenantId,noticeId:id,routeId,...claim}));}catch{return tx(c.tenantId,async db=>view(await load(db,c.tenantId,id)));}
     const instant=await now();
     return tx(c.tenantId,async db=>{
       const record=await load(db,c.tenantId,id);const route=record.routes.find(r=>r.id===routeId);
@@ -281,7 +289,7 @@ export async function composeNotifications(options) {
     const c=await caller(event,'notifications.inbox.read',{});
     const instant=await now();
     return tx(c.tenantId,async db=>{
-      const result=await db.query("SELECT body FROM notifications.notices WHERE tenant=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(body->'routes') AS r WHERE r->>'recipient'=$2 AND r->>'state'='inbox-ready' AND r->>'dismissedAt' IS NULL) ORDER BY body->>'recordedAt' DESC LIMIT $3",[c.tenantId,c.subjectId,limit]);
+      const result=await db.query("SELECT body FROM notifications.notices WHERE tenant=$1 AND (body->'intent'->>'expiresAt')::timestamptz > $4::timestamptz AND EXISTS(SELECT 1 FROM jsonb_array_elements(body->'routes') AS r WHERE r->>'recipient'=$2 AND r->>'state'='inbox-ready' AND r->>'dismissedAt' IS NULL) ORDER BY body->>'recordedAt' DESC LIMIT $3",[c.tenantId,c.subjectId,limit,instant]);
       const entries=[];
       for(const {body:record} of result.rows){
         if(at(instant)>=at(record.intent.expiresAt))continue;
@@ -289,7 +297,8 @@ export async function composeNotifications(options) {
         for(const route of record.routes.filter(r=>r.recipient===c.subjectId&&r.state==='inbox-ready'&&!r.dismissedAt)){
           const p=await policy(c.tenantId,record.intent,def,'view',instant,{recipient:c.subjectId,channel:'in-app'});
           if(p.decision==='allow'&&p.routes.some(r=>r.recipient===c.subjectId&&r.channel==='in-app')){
-            entries.push({noticeId:record.id,routeId:route.id,revision:record.revision,purpose:record.intent.purpose,...route.inbox,readAt:route.readAt,recordedAt:record.recordedAt});
+            let content;try{content=render(def,record.intent,p.routes.find(r=>r.recipient===c.subjectId&&r.channel==='in-app').locale);}catch{continue;}
+            entries.push({noticeId:record.id,routeId:route.id,revision:record.revision,purpose:record.intent.purpose,...content,readAt:route.readAt,recordedAt:record.recordedAt});
           }
         }
       }
@@ -325,5 +334,46 @@ export async function composeNotifications(options) {
     }
     return {observed:pending.length,checkpointed};
   }
-  return Object.freeze({registerDefinition,submit,status,resolveHeld,dispatch,reconcile,cancel,inbox,markInbox,relay});
+  async function due(event,limit=25) {
+    requireThat(Number.isInteger(limit)&&limit>0&&limit<=100);
+    const c=await caller(event,'notifications.work.list',{});
+    const instant=await now();
+    return tx(c.tenantId,async db=>{
+      const result=await db.query(`SELECT n.id AS "noticeId", r->>'id' AS "routeId", r->>'state' AS state
+        FROM notifications.notices n CROSS JOIN LATERAL jsonb_array_elements(n.body->'routes') r
+        WHERE n.tenant=$1 AND (
+          (r->>'state' IN ('ready','held') AND ((r->>'nextAt')::timestamptz <= $2::timestamptz OR (n.body->'intent'->>'expiresAt')::timestamptz <= $2::timestamptz))
+          OR (r->>'state'='attempting' AND (r->'attempts'->-1->>'leaseUntil')::timestamptz <= $2::timestamptz))
+        ORDER BY (r->>'nextAt')::timestamptz, n.id, r->>'id' LIMIT $3`,[c.tenantId,instant,limit]);
+      return {observedAt:instant,items:result.rows};
+    });
+  }
+  async function history(event,id) {
+    const c=await caller(event,'notifications.history',{noticeId:id});
+    return tx(c.tenantId,async db=>{
+      const record=await load(db,c.tenantId,id);
+      return { ...view(record), attempts:record.routes.flatMap(route=>route.attempts.map(a=>({
+        routeId:route.id,channel:route.channel,id:a.id,startedAt:a.startedAt,finishedAt:a.finishedAt??null,outcome:a.outcome,reconciled:a.reconciled??null
+      }))) };
+    });
+  }
+  async function metrics(event) {
+    const c=await caller(event,'notifications.metrics',{});
+    const instant=await now();
+    return tx(c.tenantId,async db=>{
+      const notices=await db.query("SELECT body->>'decision' AS state, count(*)::int AS count FROM notifications.notices WHERE tenant=$1 GROUP BY 1",[c.tenantId]);
+      const routes=await db.query("SELECT r->>'channel' AS channel,r->>'state' AS state,count(*)::int AS count FROM notifications.notices n CROSS JOIN LATERAL jsonb_array_elements(n.body->'routes') r WHERE n.tenant=$1 GROUP BY 1,2",[c.tenantId]);
+      const pending=await db.query('SELECT count(*)::int AS count FROM notifications.events WHERE tenant=$1 AND NOT checkpointed',[c.tenantId]);
+      return {observedAt:instant,noticeCounts:notices.rows,channelCounts:routes.rows,pendingEvents:pending.rows[0].count,providers:{inApp:'configured',email:email?'configured':'unavailable'},providerHealth:'not-observed'};
+    });
+  }
+  async function findSource(event,origin,sourceEvent,limit=25) {
+    requireThat(token(origin)&&token(sourceEvent)&&Number.isInteger(limit)&&limit>0&&limit<=100);
+    const c=await caller(event,'notifications.source.query',{origin,sourceEvent});
+    return tx(c.tenantId,async db=>{
+      const result=await db.query("SELECT body FROM notifications.notices WHERE tenant=$1 AND origin=$2 AND body->'intent'->>'sourceEvent'=$3 ORDER BY body->>'recordedAt' DESC,id LIMIT $4",[c.tenantId,origin,sourceEvent,limit]);
+      return result.rows.map(row=>view(row.body));
+    });
+  }
+  return Object.freeze({due,history,metrics,findSource,registerDefinition,submit,status,resolveHeld,dispatch,reconcile,cancel,inbox,markInbox,relay});
 }

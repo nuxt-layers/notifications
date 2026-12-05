@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS notifications.events (
  body jsonb NOT NULL, checkpointed boolean NOT NULL DEFAULT false,
  PRIMARY KEY (tenant,id), UNIQUE (tenant,notice_id,revision)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_source_identity ON notifications.notices (tenant,origin,(body->'intent'->>'sourceEvent'),(body->'intent'->>'sourceRevision'),(body->'intent'->>'purpose'),(body->'intent'->>'audience'));
 CREATE INDEX IF NOT EXISTS notifications_events_pending ON notifications.events (tenant,checkpointed,revision);
 ALTER TABLE notifications.definitions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications.definitions FORCE ROW LEVEL SECURITY;
