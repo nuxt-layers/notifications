@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "artefact": "notifications",
+  "requirements": [
+    {
+      "id": "application-postgresql",
+      "kind": "database",
+      "port": "pg-compatible scoped runtime pool",
+      "contract": "CONTRACT.md",
+      "compatibility": "PostgreSQL 18; owner schema notifications; scoped runtime role and RLS",
+      "optional": false,
+      "failureBehavior": "Refuse operations without durable persistence; no fallback"
+    }
+  ]
+}
