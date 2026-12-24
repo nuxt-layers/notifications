@@ -60,10 +60,13 @@
       "purpose": "Consumes the published error catalogue"
     },
     {
-      "capability": "UuidGenerator",
+      "capability": "UUIDGenerator",
       "contractVersion": "1",
       "optional": false,
-      "purpose": "Owned identifiers"
+      "purpose": "Owned identifiers",
+      "interfaces": [
+        "generate-uuid"
+      ]
     },
     {
       "capability": "Cryptographic",
