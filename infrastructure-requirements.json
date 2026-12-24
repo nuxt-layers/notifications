@@ -7,9 +7,37 @@
       "kind": "database",
       "port": "pg-compatible scoped runtime pool",
       "contract": "CONTRACT.md",
-      "compatibility": "PostgreSQL 18; owner schema notifications; scoped runtime role and RLS",
+      "compatibility": "DB-01: PostgreSQL 18; owner schema notifications; separate migration and runtime roles; grants and row-level security",
       "optional": false,
       "failureBehavior": "Refuse operations without durable persistence; no fallback"
+    },
+    {
+      "id": "protected-digest-keys",
+      "kind": "key-management",
+      "port": "protection",
+      "contract": "CONTRACT.md",
+      "compatibility": "Scope-separated keyed digests with key versions retained for the lawful replay horizon",
+      "optional": false,
+      "failureBehavior": "Refuse admission and disposal; no plain or unkeyed digest"
+    },
+    {
+      "id": "qualified-utc-time",
+      "kind": "time",
+      "port": "clock",
+      "contract": "CONTRACT.md",
+      "compatibility": "UTC-01 through the Infrastructure and Clock owners",
+      "optional": false,
+      "failureBehavior": "Refuse timed changes; hold due work"
+    },
+    {
+      "id": "mail-transport",
+      "kind": "email",
+      "port": "mailer",
+      "contract": "CONTRACT.md",
+      "compatibility": "Mailer's published dispatch contract; development acceptance uses Mailer's synthetic ML-01 capture only",
+      "optional": true,
+      "failureBehavior": "Hold or retain unknown; never a second dispatch",
+      "absenceBehavior": "Email channel unavailable; inbox unaffected"
     }
   ]
 }
