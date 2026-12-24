@@ -8,7 +8,7 @@
 |---|---|
 | Target surface: composition with `contractVersion: 1`, sections [Install](#install) to [Conformance](#conformance-and-test-doubles) | Specified. Not implemented, verified, released or accepted |
 | [Candidate surface](#candidate-surface-compatibility): composition without `contractVersion` | Implemented as a development candidate (package version `0.0.0`). Not released or accepted |
-| Scheduler alert, Privacy, owner and consumer-port facets | Specified additions. Not implemented |
+| Scheduler alert, Privacy, Subscription, owner and consumer-port facets | Specified additions. Not implemented |
 
 Compatibility rule: a rebuild MUST keep every name, signature, action string, error code, event shape, component prop and migration of the candidate surface, so existing callers need no change. The target surface is additive and is selected explicitly. The two surfaces share the `notifications` schema and migrations; released migrations are never edited.
 
@@ -119,7 +119,7 @@ export interface Options<E> {
   decide(caller: Caller, action: Permission, resource: DecisionResource):
     Promise<{ allowed: boolean; reason?: 'denied' | 'assurance-required' | 'procedure-required' }>
   clock: { now(): Instant; qualified(instant: Instant): Promise<boolean> }
-  newId(): Uuid                                                // UUID Generator, version 7
+  newId(): Uuid                                                // see Identifier dependency
   protection: ProtectionPort
   settings: SettingsPort
   eligibility: EligibilityPort
@@ -230,6 +230,14 @@ export interface SubscriptionPort { claim(limit: number): Promise<readonly { eve
 ```
 
 `subscriptions` events are validated against a registered source and admitted exactly as `submitNotice`; a temporary failure is not acknowledged.
+
+### Identifier dependency (UUID Generator)
+
+`newId` is bound to `UUIDGenerator` contract version 1 (`1.0.0-target`, package `@nuxt-layers/uuid-generator`; entry *UUID Generator contract* in [RESOURCES.md](RESOURCES.md)), a required dependency for record identity. The published target suffices for implementation and contract substitutes, not as proof of installed or operational compatibility.
+
+The binding calls the synchronous `generateUuid(7)` and accepts only `ok: true` with version 7, variant 2, canonical lowercase `value.text` and matching 16-octet `value.bytes`, returning the text. Any other result or a thrown error makes `newId` throw: the affected allocation or admission is refused with `INTERNAL` (`not-committed`), with no fabricated identifier, fallback, raw identifier or provider exception exposed. No business context is passed to the library.
+
+The record owner enforces scope and atomic uniqueness, retries a confirmed collision only within a bounded policy, never overwrites, and keeps an allocated identifier on command replay or import. A valid UUID grants no access and proves neither existence nor trusted time. Candidate surface signatures and identifiers are unchanged.
 
 ## Client and server functions
 
@@ -603,6 +611,63 @@ export namespace PrivacyBinding {
 
 **Rights.** The composition returns `privacyOwner`, implementing Privacy's published `SourceOwnerPort` (`coverage`, `request`, `outcome`, `reconcile`) over `findRecipientNotices`, export, `disposeNotice` and `disposeRecipient`. It reports only Notifications' local records, names Mailer, Queue, Audit and backups as outstanding owners, and never reports `complete` while a hold, pending or unknown item remains.
 
+### Subscription consumption facet v1
+
+Scope: notice-intake, delivery-status. Normative source: entry *Notifications design* in [RESOURCES.md](RESOURCES.md). This bounded, server-side target projection defines the independently mockable contract for Subscription consumption, not a replacement for the owner's full contract or a claim of implementation. The owner may adapt its complete public service into this facet; Subscription must not implement owner decisions. No runtime dependency on Subscription, new public HTTP route, or new permission is introduced. The named operations map to the conceptual design's corresponding operations and permissions. The projection returns only facts appropriate to the purpose and independently verified scope; reference scopes can differ only with explicit verified sharing/representation authority.
+
+```ts
+export namespace SubscriptionNotificationsFacetV1 {
+export type Instant = string
+export type Decimal = string
+export type Scope = {installationId:string;authorityDomain:'installation'|'application'} & (
+ {scopeKind:'installation-system';tenantId?:never;ownerGroupId?:never} |
+ {scopeKind:'tenant';tenantId:string;ownerGroupId?:never} |
+ {scopeKind:'group'|'personal-tenant';tenantId:string;ownerGroupId:string} |
+ {scopeKind:'personal-installation';tenantId?:never;ownerGroupId:string})
+export interface Ref {owner:string;type:string;id:string;scope:Scope;revision?:string}
+export interface Context {scope:Scope;actor:Ref;authority:Ref;purpose:string;correlationId:string;deadline:Instant}
+export type Result<T> = {status:'verified';value:T;revision:string;observedAt:Instant;validUntil:Instant} | {status:'refused'|'unknown'|'unavailable';code:string}
+export type CommandResult<T> = {status:'committed';value:T;receipt:Ref;revision:string} | {status:'pending'|'unknown';operation:Ref;code:string} | {status:'rejected';code:string}
+export interface Instruction { noticeSource:Ref; recipient:Ref; purpose:string; template:Ref; definitionVersion:number; contentRevision:Ref; locale:string; parameters:Readonly<Record<string,string|number|boolean|Ref>>; deadline:Instant; requiredMedium:string|null; operationKey:string; authority:Ref }
+export interface Custody { notice:Ref; state:'accepted'|'held'|'suppressed'; reason:string|null; acceptedAt:Instant }
+export interface Notice { notice:Ref; source:Ref; recipient:Ref; state:'queued'|'held'|'suppressed'|'sent'|'delivered'|'failed'|'expired'|'delivery-unknown'; deadline:Instant; complete:boolean; requiredRoutesComplete:boolean; evidence:readonly Ref[] }
+export interface Attempt { attempt:Ref; medium:string; state:'pending'|'sent'|'delivered'|'failed'|'unknown'; observedAt:Instant; evidence:Ref|null }
+export interface Service {
+ submitNotice(ctx:Context,input:Instruction):Promise<CommandResult<Custody>>
+ getNotice(ctx:Context,input:{notice:Ref}):Promise<Result<Notice>>
+ getAttempts(ctx:Context,input:{notice:Ref;cursor?:string}):Promise<Result<{items:readonly Attempt[];nextCursor:string|null}>>
+}
+}
+```
+
+Times are UTC instants; decimal values are exact decimal strings with explicit currency or unit. Verify input authority, scope, reference type, current revision, permitted purpose and deadline at execution, not caller assertion. A verified result is only valid for its exact subject, authority, purpose, action, revision and validity interval; expiration, changed authority or conflicting evidence requires requalification. A verified negative is not unavailable. Use owner error codes normalised without revealing inaccessible existence; refused means no authorised effect, unavailable means no verified result, unknown means insufficient evidence. A command commitment confirms only the named owner operation, not any later external effect. Identical authorised key and canonical input return the original durable result; conflicting reuse is refused; pending/unknown must be reconciled by original identity before any new dispatch. Cancellation or timeout does not imply rollback. The owner applies its conceptual limits and permission vocabulary; no cross-tenant access, privileged browser caller or private data bypass.
+
+Requires submit, status.read or scoped inbox.read, evidence.read. Subscription owns applicable notice requirement, lawful content, recipient authority and deadline; Notifications owns delivery and qualified evidence. Medium constraint is binding, no unauthorised fallback. Accepted custody, sent, delivered and proven human receipt are distinct; delivered alone does not establish legal receipt or a compliant durable medium. Unknown send must be reconciled, never blindly repeated; expired unsent work is not delivered.
+
+Map purpose and definitionVersion to the registered Notifications definition; source resource/revision is noticeSource/contentRevision, recipients are verified exact principal or reference, parameters must match the registered template schema, expiresAt is deadline, idempotencyKey is operationKey and correlationId is ctx.correlationId. Reject a medium inconsistent with the registered route requirements. Project NoticeStatus only from status.read, not inbox-only view; requiredRoutesComplete requires current complete status and evidence for each required route. Map provider-accepted to sent, delivery-evidenced to delivered only for evidenced required routes; preserve partial/unknown as non-complete. getAttempts maps route and sequence, channel, observed time and qualified evidence references; legal durable-medium and receipt qualification remain separate Legal Compliance/owner evidence, never inferred from channel or delivered status.
+
+Conformance: verify authorised and denied scope, stale revision/expiry, missing/unknown facts, dependency outage, operation replay and conflicting key (where commands apply), minimised output, and independent mock behaviour. Production availability requires implementation and separate acceptance.
+
+`./adapters` provides this facet as `subscriptionNotices(options: Pick<AdapterOptions<E>, 'service' | 'event' | 'recipient'>): SubscriptionNotificationsFacetV1.Service`. `operationKey` MUST be a valid `Id`, and `deadline` is bounded by the definition's maximum lifetime.
+
+| Facet `scopeKind` | Notifications scope |
+|---|---|
+| `installation-system` | Installation |
+| `tenant`, `group`, `personal-tenant` | The tenant; `ownerGroupId` is checked by the source authority and never widens access |
+| `personal-installation` | None: `unavailable`, with no custody |
+
+| `NoticeStatus.delivery` | `Notice.state` | `complete` |
+|---|---|---|
+| `held` | `held` | `false` |
+| `pending` | `sent` once every required route is at least provider-accepted, otherwise `queued` | `false` |
+| `complete` | `delivered` when every required route is visible or delivery-evidenced, otherwise `sent` | `true` |
+| `partial` | `failed` if a required route failed terminally, otherwise `queued` | `false` |
+| `unknown` | `delivery-unknown` | `false` |
+| `failed`, `suppressed`, `expired` | The same | `true` |
+| `cancelled` | `suppressed`: nothing further is sent | `true` |
+
+A visible inbox entry is delivery evidence for the `inbox` medium only, not receipt.
+
 ## Permissions
 
 Permissions are prefixed `notifications.`; the host maps them to roles. Every operation calls `decide` for the exact scope and resource at execution, including workers and direct typed calls. There is no wildcard or cross-tenant query and no implicit parent-group access.
@@ -935,49 +1000,3 @@ Error codes (`error.code`): `NOT_ADAPTER_REQUIRED`, `NOT_ATTEMPT_EXPIRED`, `NOT_
 `NOT_INVALID_TEMPLATE`, `NOT_LEGAL_HOLD`, `NOT_LOCALE_UNAVAILABLE`, `NOT_NOT_CANCELLABLE`, `NOT_NOT_FOUND`, `NOT_OUTBOX_CAPACITY`,
 `NOT_POLICY_UNKNOWN`, `NOT_RATE_LIMITED`, `NOT_RELAY_UNAVAILABLE`, `NOT_RETENTION_ACTIVE`, `NOT_RETENTION_PENDING`, `NOT_RETENTION_POLICY`,
 `NOT_SCHEMA_INCOMPATIBLE`, `NOT_STORAGE_UNKNOWN`, `NOT_TIME_UNQUALIFIED`, `NOT_UNAVAILABLE`, `NOT_WHOLE_NOTICE_ERASURE_REQUIRED`.
-
-
-## Subscription consumption facet v1
-
-Scope: notice-intake, delivery-status. Normative source: [Notifications conceptual design](https://github.com/nuxt-layers/architecture/blob/master/docs/services/notifications/services-record.md). This bounded, server-side target projection defines the independently mockable contract for Subscription consumption, not a replacement for the owner's full contract or a claim of implementation. The owner may adapt its complete public service into this facet; Subscription must not implement owner decisions. No runtime dependency on Subscription, new public HTTP route, or new permission is introduced. The named operations map to the conceptual design's corresponding operations and permissions. The projection returns only facts appropriate to the purpose and independently verified scope; reference scopes can differ only with explicit verified sharing/representation authority.
-
-```ts
-export namespace SubscriptionNotificationsFacetV1 {
-export type Instant = string
-export type Decimal = string
-export type Scope = {installationId:string;authorityDomain:'installation'|'application'} & (
- {scopeKind:'installation-system';tenantId?:never;ownerGroupId?:never} |
- {scopeKind:'tenant';tenantId:string;ownerGroupId?:never} |
- {scopeKind:'group'|'personal-tenant';tenantId:string;ownerGroupId:string} |
- {scopeKind:'personal-installation';tenantId?:never;ownerGroupId:string})
-export interface Ref {owner:string;type:string;id:string;scope:Scope;revision?:string}
-export interface Context {scope:Scope;actor:Ref;authority:Ref;purpose:string;correlationId:string;deadline:Instant}
-export type Result<T> = {status:'verified';value:T;revision:string;observedAt:Instant;validUntil:Instant} | {status:'refused'|'unknown'|'unavailable';code:string}
-export type CommandResult<T> = {status:'committed';value:T;receipt:Ref;revision:string} | {status:'pending'|'unknown';operation:Ref;code:string} | {status:'rejected';code:string}
-export interface Instruction { noticeSource:Ref; recipient:Ref; purpose:string; template:Ref; definitionVersion:number; contentRevision:Ref; locale:string; parameters:Readonly<Record<string,string|number|boolean|Ref>>; deadline:Instant; requiredMedium:string|null; operationKey:string; authority:Ref }
-export interface Custody { notice:Ref; state:'accepted'|'held'|'suppressed'; reason:string|null; acceptedAt:Instant }
-export interface Notice { notice:Ref; source:Ref; recipient:Ref; state:'queued'|'held'|'suppressed'|'sent'|'delivered'|'failed'|'expired'|'delivery-unknown'; deadline:Instant; complete:boolean; requiredRoutesComplete:boolean; evidence:readonly Ref[] }
-export interface Attempt { attempt:Ref; medium:string; state:'pending'|'sent'|'delivered'|'failed'|'unknown'; observedAt:Instant; evidence:Ref|null }
-export interface Service {
- submitNotice(ctx:Context,input:Instruction):Promise<CommandResult<Custody>>
- getNotice(ctx:Context,input:{notice:Ref}):Promise<Result<Notice>>
- getAttempts(ctx:Context,input:{notice:Ref;cursor?:string}):Promise<Result<{items:readonly Attempt[];nextCursor:string|null}>>
-}
-}
-```
-
-Times are UTC instants; decimal values are exact decimal strings with explicit currency or unit. Verify input authority, scope, reference type, current revision, permitted purpose and deadline at execution, not caller assertion. A verified result is only valid for its exact subject, authority, purpose, action, revision and validity interval; expiration, changed authority or conflicting evidence requires requalification. A verified negative is not unavailable. Use owner error codes normalised without revealing inaccessible existence; refused means no authorised effect, unavailable means no verified result, unknown means insufficient evidence. A command commitment confirms only the named owner operation, not any later external effect. Identical authorised key and canonical input return the original durable result; conflicting reuse is refused; pending/unknown must be reconciled by original identity before any new dispatch. Cancellation or timeout does not imply rollback. The owner applies its conceptual limits and permission vocabulary; no cross-tenant access, privileged browser caller or private data bypass.
-
-Requires submit, status.read or scoped inbox.read, evidence.read. Subscription owns applicable notice requirement, lawful content, recipient authority and deadline; Notifications owns delivery and qualified evidence. Medium constraint is binding, no unauthorised fallback. Accepted custody, sent, delivered and proven human receipt are distinct; delivered alone does not establish legal receipt or a compliant durable medium. Unknown send must be reconciled, never blindly repeated; expired unsent work is not delivered.
-
-Map purpose and definitionVersion to the registered Notifications definition; source resource/revision is noticeSource/contentRevision, recipients are verified exact principal or reference, parameters must match the registered template schema, expiresAt is deadline, idempotencyKey is operationKey and correlationId is ctx.correlationId. Reject a medium inconsistent with the registered route requirements. Project NoticeStatus only from status.read, not inbox-only view; requiredRoutesComplete requires current complete status and evidence for each required route. Map provider-accepted to sent, delivery-evidenced to delivered only for evidenced required routes; preserve partial/unknown as non-complete. getAttempts maps route and sequence, channel, observed time and qualified evidence references; legal durable-medium and receipt qualification remain separate Legal Compliance/owner evidence, never inferred from channel or delivered status.
-
-Conformance: verify authorised and denied scope, stale revision/expiry, missing/unknown facts, dependency outage, operation replay and conflicting key (where commands apply), minimised output, and independent mock behaviour. Production availability requires implementation and separate acceptance.
-
-## UUID Generator dependency binding
-
-Provider: `UUIDGenerator` contract version 1 (`1.0.0-target`), root package `@nuxt-layers/uuid-generator`; consult its root `CONTRACT.md`. This is a required dependency for record identity. The published target is sufficient for implementation and isolated contract substitutes, not proof of installed or operational compatibility.
-
-Use the synchronous `generate-uuid` operation, `generateUuid(7)`. Accept only `result.ok === true` with the requested supported version, RFC variant 2, canonical lowercase `result.value.text` and matching 16-octet bytes; project the text to any existing owner-local ID-only binding. Do not change existing owner-local signatures or pass business context into the UUID library. No new host business service or provider API is implied.
-
-Refuse the affected new allocation or admission using the owner's existing failure result; do not fabricate an identifier or silently fall back. Map `ok: false` or invalid provider output safely at the owner boundary without disclosing raw identifiers or provider exceptions. The record owner enforces scope and atomic uniqueness; retry a confirmed collision only within its bounded policy, never overwrite, and preserve an already allocated identifier on command replay or import. UUID validity does not grant access, prove existence, or establish trusted time. Test-only substitutes reproduce both successful and failed typed results; operational use requires independently accepted compatible revisions.

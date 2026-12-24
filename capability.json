@@ -329,7 +329,8 @@
     "accountingNotices",
     "observabilityNotices",
     "billingNotices",
-    "reportingChannel"
+    "reportingChannel",
+    "SubscriptionNotificationsFacetV1.Service"
   ],
   "integration": {
     "composition": "composeNotifications",

@@ -69,5 +69,6 @@ Normative for the shapes Notifications consumes or presents. Where a contract is
 | Accounting contract | Notice port consumer | [CONTRACT.md](https://github.com/nuxt-layers/accounting/blob/master/CONTRACT.md) |
 | Billing contract | Notice port consumer | [CONTRACT.md](https://github.com/nuxt-layers/billing/blob/master/CONTRACT.md) |
 | Reporting contract | Channel port consumer | [CONTRACT.md](https://github.com/nuxt-layers/reporting/blob/master/CONTRACT.md) |
+| Subscription contract | Facet consumer | [CONTRACT.md](https://github.com/nuxt-layers/subscription/blob/master/CONTRACT.md) |
 | Content Security design | Content assessment | [services-record.md](https://github.com/nuxt-layers/architecture/blob/master/docs/services/content-security/services-record.md) |
 | Integrations design | Further channel providers | [services-record.md](https://github.com/nuxt-layers/architecture/blob/master/docs/services/integrations/services-record.md) |
