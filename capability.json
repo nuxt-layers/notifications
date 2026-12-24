@@ -1,0 +1,338 @@
+{
+  "schemaVersion": "1",
+  "name": "@nuxt-layers/notifications",
+  "version": "0.0.0",
+  "classification": "platform",
+  "status": "target-contract",
+  "provides": [
+    {
+      "capability": "Notifications",
+      "contractVersion": "1",
+      "interfaces": [
+        "notice-intake",
+        "notification-routing",
+        "delivery-status",
+        "inbox",
+        "definition-management",
+        "delivery-recovery",
+        "lifecycle-events",
+        "notification-http",
+        "notification-presentation",
+        "notification-settings",
+        "notification-measures",
+        "retention-management",
+        "help-resources",
+        "internationalisation-resources",
+        "error-definitions",
+        "task-handlers"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "capability": "Authentication",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Trusted principal and assurance behind resolveCaller"
+    },
+    {
+      "capability": "Identity",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Current standing and membership behind eligibility"
+    },
+    {
+      "capability": "Authorisation",
+      "contractVersion": "5",
+      "optional": false,
+      "purpose": "Access decisions behind decide"
+    },
+    {
+      "capability": "Clock",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Current time behind clock"
+    },
+    {
+      "capability": "ErrorNormalisation",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Consumes the published error catalogue"
+    },
+    {
+      "capability": "UuidGenerator",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Owned identifiers"
+    },
+    {
+      "capability": "Cryptographic",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Protected keyed digests"
+    },
+    {
+      "capability": "Configuration",
+      "contractVersion": "2",
+      "optional": false,
+      "purpose": "Effective and approved settings"
+    },
+    {
+      "capability": "Privacy",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Disclosure, consent and retention constraints"
+    },
+    {
+      "capability": "Scheduler",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Due invocation for delayed, retry and retention work"
+    },
+    {
+      "capability": "Audit",
+      "contractVersion": "1",
+      "optional": false,
+      "purpose": "Independent custody for privileged actions"
+    },
+    {
+      "capability": "Profile",
+      "contractVersion": "^3",
+      "optional": true,
+      "purpose": "Destinations and quiet hours; required for email and personal preference"
+    },
+    {
+      "capability": "Mailer",
+      "contractVersion": "^2",
+      "optional": true,
+      "purpose": "Email transport"
+    },
+    {
+      "capability": "LegalCompliance",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Legal, mandatory and marketing constraints and holds"
+    },
+    {
+      "capability": "Logging",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Diagnostic intake"
+    },
+    {
+      "capability": "Observability",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Signal intake"
+    },
+    {
+      "capability": "MessageQueue",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Event relay and event-fed intake"
+    },
+    {
+      "capability": "Workflow",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Verified approval outcomes"
+    },
+    {
+      "capability": "Localisation",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Approved translations"
+    },
+    {
+      "capability": "PublisherService",
+      "contractVersion": "2",
+      "optional": true,
+      "purpose": "Externally approved copy"
+    },
+    {
+      "capability": "ContentSecurity",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Content assessment where selected"
+    },
+    {
+      "capability": "Integrations",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Additional channel providers"
+    },
+    {
+      "capability": "SemanticPresentationTheme",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Semantic tokens for screens"
+    },
+    {
+      "capability": "Ui",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Shared components for screens"
+    },
+    {
+      "capability": "Help",
+      "contractVersion": "1",
+      "optional": true,
+      "purpose": "Resolution of help resources"
+    }
+  ],
+  "publicExports": [
+    ".",
+    "./migrations",
+    "./adapters",
+    "./presentation-server",
+    "./operator",
+    "./tailwind.css",
+    "./nuxt"
+  ],
+  "ports": [
+    {
+      "port": "pool",
+      "optional": false,
+      "purpose": "Scoped PostgreSQL pool"
+    },
+    {
+      "port": "resolveCaller",
+      "optional": false,
+      "purpose": "Trusted caller and scope"
+    },
+    {
+      "port": "decide",
+      "optional": false,
+      "purpose": "Current access decision"
+    },
+    {
+      "port": "clock",
+      "optional": false,
+      "purpose": "Time and time qualification"
+    },
+    {
+      "port": "newId",
+      "optional": false,
+      "purpose": "Identifiers"
+    },
+    {
+      "port": "protection",
+      "optional": false,
+      "purpose": "Keyed digests"
+    },
+    {
+      "port": "settings",
+      "optional": false,
+      "purpose": "Effective settings"
+    },
+    {
+      "port": "eligibility",
+      "optional": false,
+      "purpose": "Recipient standing and disclosure"
+    },
+    {
+      "port": "privacy",
+      "optional": false,
+      "purpose": "Privacy constraints"
+    },
+    {
+      "port": "audit",
+      "optional": false,
+      "purpose": "Accountable evidence"
+    },
+    {
+      "port": "scheduler",
+      "optional": false,
+      "purpose": "Due invocation"
+    },
+    {
+      "port": "workEvent",
+      "optional": false,
+      "purpose": "Workload context"
+    },
+    {
+      "port": "audience",
+      "optional": true,
+      "purpose": "Source-authorised audiences"
+    },
+    {
+      "port": "legal",
+      "optional": true,
+      "purpose": "Legal constraints and holds"
+    },
+    {
+      "port": "sourceValidity",
+      "optional": true,
+      "purpose": "Current source facts"
+    },
+    {
+      "port": "profile",
+      "optional": true,
+      "purpose": "Destinations"
+    },
+    {
+      "port": "mailer",
+      "optional": true,
+      "purpose": "Email"
+    },
+    {
+      "port": "channels",
+      "optional": true,
+      "purpose": "Further channels"
+    },
+    {
+      "port": "procedures",
+      "optional": true,
+      "purpose": "Approvals"
+    },
+    {
+      "port": "content",
+      "optional": true,
+      "purpose": "Approved copy"
+    },
+    {
+      "port": "relay",
+      "optional": true,
+      "purpose": "Event custody"
+    },
+    {
+      "port": "logging",
+      "optional": true,
+      "purpose": "Diagnostics"
+    },
+    {
+      "port": "signals",
+      "optional": true,
+      "purpose": "Measures"
+    },
+    {
+      "port": "subscriptions",
+      "optional": true,
+      "purpose": "Event-fed source intents"
+    }
+  ],
+  "providesPorts": [
+    "PrivacyBinding.PrivacyNoticePort",
+    "SourceOwnerPort",
+    "SchedulerAlertIntake",
+    "bookingNotices",
+    "attendanceNotifications",
+    "assessmentNotifications",
+    "assetNotices",
+    "accountingNotices",
+    "observabilityNotices",
+    "billingNotices",
+    "reportingChannel"
+  ],
+  "integration": {
+    "composition": "composeNotifications",
+    "migration": "migrateNotifications",
+    "configurationNamespace": "notifications.",
+    "databaseSchema": "notifications",
+    "httpBase": "/api/notifications/v1"
+  }
+}
