@@ -1,0 +1,408 @@
+{
+  "schemaVersion": 1,
+  "profile": "conceptual",
+  "id": "notifications",
+  "name": "Notifications",
+  "description": "Owns human-attention orchestration, notice intents, policy-qualified audience/channel selection, attempts and optional inbox lifecycle.",
+  "kind": "service",
+  "subtype": "service",
+  "classification": "platform",
+  "ownership": "technical",
+  "designRecord": "docs/services/notifications/services-record.md",
+  "provides": [
+    {
+      "id": "notice-intake",
+      "type": "service",
+      "description": "notice intake within the stated ownership boundary."
+    },
+    {
+      "id": "notification-routing",
+      "type": "service",
+      "description": "notification routing within the stated ownership boundary."
+    },
+    {
+      "id": "delivery-status",
+      "type": "service",
+      "description": "delivery status within the stated ownership boundary."
+    },
+    {
+      "id": "inbox",
+      "type": "service",
+      "description": "inbox within the stated ownership boundary."
+    },
+    {
+      "id": "definition-management",
+      "type": "service",
+      "description": "Versioned purpose and template registration, preview, publication and retirement."
+    },
+    {
+      "id": "delivery-recovery",
+      "type": "service",
+      "description": "Scoped cancellation, retry and qualified reconciliation."
+    },
+    {
+      "id": "lifecycle-events",
+      "type": "event",
+      "description": "Committed notification lifecycle facts and durable relay."
+    },
+    {
+      "id": "notification-http",
+      "type": "http-api",
+      "description": "Optional typed operation HTTP mappings."
+    },
+    {
+      "id": "notification-presentation",
+      "type": "presentation",
+      "description": "Optional recipient and operator workspaces and embedding."
+    },
+    {
+      "id": "notification-settings",
+      "type": "configuration",
+      "description": "Validated settings declarations and effective configuration."
+    },
+    {
+      "id": "notification-measures",
+      "type": "query",
+      "description": "Authorised source measures and export."
+    },
+    {
+      "id": "retention-management",
+      "type": "service",
+      "description": "Scoped hold, disposition and receipts."
+    },
+    {
+      "id": "help-resources",
+      "type": "data",
+      "description": "Native contextual guidance."
+    },
+    {
+      "id": "internationalisation-resources",
+      "type": "data",
+      "description": "Source-owned interface message catalogue."
+    },
+    {
+      "id": "error-definitions",
+      "type": "errors",
+      "description": "Stable notification error catalogue."
+    },
+    {
+      "id": "task-handlers",
+      "type": "service",
+      "description": "Durable due work, evidence intake and relay."
+    }
+  ],
+  "requires": [
+    {
+      "id": "authentication",
+      "interface": "authentication-assertion",
+      "optional": false,
+      "scope": "Protected operations",
+      "rationale": "Trusted caller assurance"
+    },
+    {
+      "id": "identity",
+      "interface": "standing-query",
+      "optional": false,
+      "scope": "Core audience and standing",
+      "rationale": "Current eligible recipients and tenant"
+    },
+    {
+      "id": "authorisation",
+      "interface": "access-decision",
+      "optional": false,
+      "scope": "Protected operations",
+      "rationale": "Resource-level decisions"
+    },
+    {
+      "id": "clock",
+      "optional": false,
+      "scope": "Core temporal behaviour",
+      "rationale": "Authoritative time and temporal calculations"
+    },
+    {
+      "id": "error-normalisation",
+      "interface": "normalise-error",
+      "optional": false,
+      "scope": "Error handling",
+      "rationale": "Source catalogue and safe projections"
+    },
+    {
+      "id": "random-signature",
+      "interface": "generate-uuid",
+      "optional": false,
+      "scope": "Record identity",
+      "rationale": "Opaque generated identifiers"
+    },
+    {
+      "id": "cryptographic",
+      "optional": false,
+      "scope": "Protected digests and keys",
+      "rationale": "Approved cryptographic operations"
+    },
+    {
+      "id": "configuration",
+      "optional": false,
+      "scope": "Governed runtime settings",
+      "rationale": "Approved effective settings and declarations"
+    },
+    {
+      "id": "profile",
+      "optional": true,
+      "scope": "External recipients and applicable personal preferences",
+      "rationale": "Purpose-scoped current destinations and preferences",
+      "absenceMode": "Hold affected work; native mode only where personal choice inapplicable"
+    },
+    {
+      "id": "privacy",
+      "optional": false,
+      "scope": "Protected notice disclosure and lifecycle",
+      "rationale": "Qualified privacy authority"
+    },
+    {
+      "id": "legal-compliance",
+      "optional": true,
+      "scope": "Legal or mandatory notice constraints",
+      "rationale": "Qualified legal applicability",
+      "absenceMode": "Hold affected notice or disposition"
+    },
+    {
+      "id": "audit",
+      "interface": "evidence-intake",
+      "optional": true,
+      "scope": "Independent evidence gated actions",
+      "rationale": "Independent attributable custody",
+      "absenceMode": "Block gated actions"
+    },
+    {
+      "id": "logging",
+      "interface": "diagnostic-intake",
+      "optional": true,
+      "scope": "Diagnostics",
+      "rationale": "Structured source diagnostics",
+      "absenceMode": "Bounded degraded signal"
+    },
+    {
+      "id": "observability",
+      "interface": "signal-intake",
+      "optional": true,
+      "scope": "Telemetry",
+      "rationale": "Operational signals",
+      "absenceMode": "Expose local readiness; no recursive alerts"
+    },
+    {
+      "id": "mailer",
+      "optional": true,
+      "scope": "Email mode",
+      "rationale": "Durable dispatch and evidence",
+      "absenceMode": "Email unavailable; native inbox remains"
+    },
+    {
+      "id": "integrations",
+      "optional": true,
+      "scope": "Additional external channel mode",
+      "rationale": "Qualified channel adapter",
+      "absenceMode": "Unsupported mode unavailable"
+    },
+    {
+      "id": "scheduler",
+      "optional": false,
+      "scope": "Complete service scheduling and retention",
+      "rationale": "Due invocation and recovery"
+    },
+    {
+      "id": "message-queue",
+      "optional": true,
+      "scope": "Distributed event intake and relay",
+      "rationale": "Durable transport custody",
+      "absenceMode": "Retain outbox; direct intake remains"
+    },
+    {
+      "id": "workflow",
+      "interface": "approval-outcome",
+      "optional": true,
+      "scope": "Required approval procedures",
+      "rationale": "Verified completion evidence",
+      "absenceMode": "Refuse affected change"
+    },
+    {
+      "id": "localisation",
+      "optional": true,
+      "scope": "Selected translation workflow",
+      "rationale": "Approved translation",
+      "absenceMode": "Hold required missing copy; native approved copy remains"
+    },
+    {
+      "id": "publisher",
+      "optional": true,
+      "scope": "Selected external content",
+      "rationale": "Approved published copy",
+      "absenceMode": "Hold affected rendering"
+    },
+    {
+      "id": "content-security",
+      "interface": "assessment-request",
+      "optional": true,
+      "scope": "Selected content assessment",
+      "rationale": "Qualified content safety",
+      "absenceMode": "Hold affected rendering"
+    },
+    {
+      "id": "theme-manager",
+      "interface": "effective-theme",
+      "optional": true,
+      "scope": "GUI enabled",
+      "rationale": "Semantic theme",
+      "absenceMode": "Do not register GUI"
+    },
+    {
+      "id": "ui",
+      "interface": "component-library",
+      "optional": true,
+      "scope": "GUI enabled",
+      "rationale": "Shared presentation",
+      "absenceMode": "Do not register GUI"
+    },
+    {
+      "id": "caching",
+      "optional": true,
+      "scope": "Selected immutable resource cache",
+      "rationale": "Optional reusable cache for immutable approved resources",
+      "absenceMode": "Uncached rendering; never cache authority or durable state"
+    }
+  ],
+  "relationships": [
+    {
+      "target": "mailer",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "profile",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "configuration",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "privacy",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "scheduler",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "message-queue",
+      "type": "information-exchange",
+      "rationale": "Source-owned public cooperation; see canonical record."
+    },
+    {
+      "target": "legal-compliance",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "identity",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "authentication",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "authorisation",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "clock",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "audit",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "logging",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "observability",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "reporting",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "integrations",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "workflow",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "localisation",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "publisher",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "content-security",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "search",
+      "type": "information-exchange",
+      "rationale": "Scoped cooperation through public contracts; ownership and applicable mode defined in canonical record."
+    },
+    {
+      "target": "caching",
+      "type": "information-exchange",
+      "rationale": "Optional immutable resource caching only."
+    }
+  ],
+  "governingDecisions": [
+    "ADR-0001",
+    "ADR-0002",
+    "ADR-0006",
+    "ADR-0011",
+    "ADR-0012",
+    "ADR-0016",
+    "ADR-0017",
+    "ADR-0018",
+    "ADR-0019",
+    "ADR-0020",
+    "ADR-0022"
+  ],
+  "unresolvedRelationships": [],
+  "presentation": "optional",
+  "implementation": [
+    "typescript",
+    "nuxt-layer"
+  ],
+  "deployment": [
+    "in-process",
+    "worker"
+  ]
+}
